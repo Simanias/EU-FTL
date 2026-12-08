@@ -612,6 +612,49 @@ let editingId = null; // id of the duty currently being edited (else null)
 let composing = false; // true while a new (not-yet-saved) duty form is open
 let reportTouched = false; // true once the Report time was set by hand this form (don't auto-overwrite)
 let long9hOverrideOff = false; // true once the user turned the auto +1h off for this form
+let offBlockTouched = false; // true once the first off-block was set by hand (don't auto-fill from Report)
+let plannedTouched = false; // true once Planned FDP was set by hand (don't auto-fill from on-blocks)
+
+// Derived FDP from the entered block schedule: sign-on → last on-blocks, in
+// minutes. Mirrors the schedule computation in computeDuty.
+function scheduleFdpFromLegs(signOnMin, legs) {
+  if (signOnMin == null || !legs.length) return null;
+  let floor = signOnMin;
+  const depAbs = [];
+  legs.forEach((l, i) => {
+    if (l.dep == null) { depAbs[i] = null; return; }
+    let a = l.dep;
+    while (a < floor) a += 1440;
+    depAbs[i] = a;
+    floor = a + legBlock(l);
+  });
+  const lastLeg = legs[legs.length - 1];
+  const lastDepAbs = depAbs[depAbs.length - 1];
+  return lastLeg && lastDepAbs != null && legBlock(lastLeg) > 0 ? lastDepAbs + legBlock(lastLeg) - signOnMin : null;
+}
+// Pre-flight / sign-on default (minutes) by the duty's From vs home base.
+function currentPreMin() {
+  const dep = $("#t-dep").value.trim().toUpperCase();
+  const home = $("#t-home").value.trim().toUpperCase();
+  const preHome = Math.max(0, parseInt($("#t-preflight-home").value, 10) || 0);
+  const preOut = Math.max(0, parseInt($("#t-preflight-out").value, 10) || 0);
+  return dep && home && dep === home ? preHome : preOut;
+}
+// Report/sign-on → first off-block = Report + pre-flight, unless hand-set.
+function syncOffBlock() {
+  if (offBlockTouched) return;
+  const el = document.querySelector('#t-legs .leg-f[data-i="0"][data-f="dep"]');
+  if (!el) return;
+  const report = parseHHMM($("#t-time").value);
+  if (report == null) return;
+  el.value = fmt((((report + currentPreMin()) % 1440) + 1440) % 1440);
+}
+// Off/on-blocks → Planned FDP (= sign-on → last on-blocks), unless hand-set.
+function syncPlannedFromBlocks() {
+  if (plannedTouched) return;
+  const fdp = scheduleFdpFromLegs(parseHHMM($("#t-time").value), readLegs());
+  $("#t-planned").value = fdp != null ? fmt(fdp) : "00:00";
+}
 
 // Is the +1h long-haul augmentation (CS FTL.1.205(c)(4)) applicable, from the
 // current form: in-flight rest, at most 2 sectors, one sector > 9h flight time.
@@ -621,13 +664,18 @@ function currentLong9hEligible() {
   // Flight time = block time (off-block → on-block) per sector.
   return readLegs().some((l) => legBlock(l) > 540);
 }
-// Auto-select the +1h checkbox when applicable, unless the user turned it off.
+// Auto-select the +1h checkbox when applicable (in-flight rest, ≤ 2 sectors, a
+// sector > 9h), unless the user turned it off; untick it again when no longer
+// applicable (sector < 9h, not augmented, or > 2 sectors).
 function syncLong9hAuto() {
   const cb = $("#t-long9h");
   if (!cb) return;
-  const eligible = currentLong9hEligible();
-  if (eligible && !long9hOverrideOff) cb.checked = true;
-  if (!eligible) long9hOverrideOff = false; // reset so it can auto-select again next time
+  if (currentLong9hEligible()) {
+    if (!long9hOverrideOff) cb.checked = true;
+  } else {
+    cb.checked = false;
+    long9hOverrideOff = false; // reset so it can auto-select again next time
+  }
 }
 
 // Load a stored duty back into the "add duty" form for editing.
@@ -636,6 +684,9 @@ function fillDutyForm(duty) {
   $("#t-time").value = fmt(duty.time);
   reportTouched = true; // editing an existing duty: its Report is meaningful, don't auto-overwrite
   long9hOverrideOff = false; // allow the +1h to auto-select for this duty
+  // Keep hand-entered values of the duty being edited; only auto-fill what's blank.
+  offBlockTouched = dutyLegs(duty)[0] != null && dutyLegs(duty)[0].dep != null;
+  plannedTouched = duty.planned != null;
   $("#t-dep").value = duty.dep || "";
   $("#t-arr").value = duty.arr || "";
   $("#t-sectors").value = duty.sectors || 1;
@@ -654,6 +705,7 @@ function fillDutyForm(duty) {
   toggleTripOptions();
   syncRestHome();
   syncSignOn();
+  syncPlannedFromBlocks(); // show the derived FDP in the field for an on-block duty
 }
 
 // Keep the form card's heading in sync: "Duty N", where N is the duty being
@@ -727,6 +779,8 @@ function startNextDutyForm() {
   $("#t-time").value = "06:00";
   reportTouched = false; // fresh duty: allow the off-block to pre-fill the Report
   long9hOverrideOff = false; // allow the +1h to auto-select for this duty
+  offBlockTouched = false; // fresh duty: allow Report → off-block auto-fill
+  plannedTouched = false; // fresh duty: allow on-blocks → Planned FDP auto-fill
   // The first duty defaults to today; each next duty to the day after the last.
   if (last && last.date) {
     const dnext = new Date(last.date + "T00:00:00");
@@ -844,7 +898,11 @@ function renderLegsForm(sectors, legs) {
   $("#t-legs").innerHTML = html;
   $$("#t-legs .leg-f").forEach((el) =>
     el.addEventListener("input", () => {
-      if (el.dataset.i === "0" && el.dataset.f === "dep") syncSignOn();
+      if (el.dataset.i === "0" && el.dataset.f === "dep") {
+        offBlockTouched = true; // the user set the off-block by hand
+        syncSignOn();
+      }
+      syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
       renderTripPreview();
     })
   );
@@ -1478,8 +1536,8 @@ function renderTripPreview() {
   if (autoHint)
     autoHint.textContent = c.autoLong9h
       ? duty.long9h
-        ? "+1h augmentation geselecteerd — een sector > 9 h (≤ 2 sectoren). Zet uit als niet bruikbaar."
-        : "+1h niet toegepast — vink aan om de long-haul augmentation te gebruiken (sector > 9 h, ≤ 2 sectoren)."
+        ? "+1h augmentation selected — a sector > 9h flight time (≤ 2 sectors). Turn off if not usable."
+        : "+1h not applied — tick to use the long-haul augmentation (sector > 9h flight time, ≤ 2 sectors)."
       : "";
   $("#t-preview").innerHTML = `<div class="pv"><span>Max FDP${cdOn ? " (CD)" : ""}${st}</span><span class="pvv">${fmt(c.effMaxMinutes)}${son} · ${onLbl} ${ct(c.reportMin + c.effMaxMinutes)}${ob}</span></div>${dst}`;
 }
@@ -1561,7 +1619,15 @@ function wireTrip() {
     renderTrip();
   });
   $("#t-dep").addEventListener("input", syncSignOn); // From decides home/outstation pre-flight
-  $("#t-time").addEventListener("input", () => { reportTouched = true; }); // hand-set Report wins over auto-fill
+  $("#t-time").addEventListener("input", () => {
+    reportTouched = true; // hand-set Report wins over auto-fill
+    syncOffBlock(); // Report/sign-on → first off-block
+    syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
+    renderTripPreview();
+  });
+  $("#t-planned").addEventListener("input", () => {
+    plannedTouched = true; // hand-set Planned FDP wins over auto-fill
+  });
   $("#t-arr").addEventListener("input", syncRestHome);
 
   // Persist the trip-wide settings (home / mode / pre / post) from the form.
