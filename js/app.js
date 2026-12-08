@@ -1683,9 +1683,40 @@ recalc();
 calcRest();
 wireTrip();
 
-// Service worker (offline)
+// Service worker (offline) — met automatische update.
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  // Als een nieuwe worker de controle overneemt, de pagina één keer
+  // herladen zodat de verse app-shell (HTML/JS/CSS) meteen zichtbaar is.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
+
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("sw.js")
+      .then((reg) => {
+        // Direct checken, en telkens als de app weer op de voorgrond komt.
+        reg.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") reg.update().catch(() => {});
+        });
+        // Nieuwe worker geïnstalleerd → meteen activeren (zie skipWaiting in sw.js).
+        reg.addEventListener("updatefound", () => {
+          const sw = reg.installing;
+          if (!sw) return;
+          sw.addEventListener("statechange", () => {
+            if (sw.state === "installed" && navigator.serviceWorker.controller) {
+              // Er draaide al een oude worker: dwing de nieuwe naar voren.
+              if (reg.waiting) reg.waiting.postMessage("skipWaiting");
+            }
+          });
+        });
+      })
+      .catch(() => {});
+  });
 }
 
 // Install hint

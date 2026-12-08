@@ -2,7 +2,7 @@
 // Strategy: network-first for the app shell (HTML/JS/CSS) so an online launch
 // always gets the latest version, with a cache fallback for offline use.
 // Other assets (icons, manifest, fonts) are cache-first for speed.
-const CACHE = "eu-ftl-v37";
+const CACHE = "eu-ftl-v38";
 const ASSETS = [
   "./",
   "./index.html",
@@ -19,6 +19,11 @@ const ASSETS = [
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+});
+
+// Laat de pagina een wachtende worker direct activeren.
+self.addEventListener("message", (e) => {
+  if (e.data === "skipWaiting") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
