@@ -611,12 +611,31 @@ let tripCtx = {};
 let editingId = null; // id of the duty currently being edited (else null)
 let composing = false; // true while a new (not-yet-saved) duty form is open
 let reportTouched = false; // true once the Report time was set by hand this form (don't auto-overwrite)
+let long9hOverrideOff = false; // true once the user turned the auto +1h off for this form
+
+// Is the +1h long-haul augmentation (CS FTL.1.205(c)(4)) applicable, from the
+// current form: in-flight rest, at most 2 sectors, one sector > 9h flight time.
+function currentLong9hEligible() {
+  if ($("#t-ext").value !== "inflightRest") return false;
+  if (readSectorsTrip() > 2) return false;
+  // Flight time = block time (off-block → on-block) per sector.
+  return readLegs().some((l) => legBlock(l) > 540);
+}
+// Auto-select the +1h checkbox when applicable, unless the user turned it off.
+function syncLong9hAuto() {
+  const cb = $("#t-long9h");
+  if (!cb) return;
+  const eligible = currentLong9hEligible();
+  if (eligible && !long9hOverrideOff) cb.checked = true;
+  if (!eligible) long9hOverrideOff = false; // reset so it can auto-select again next time
+}
 
 // Load a stored duty back into the "add duty" form for editing.
 function fillDutyForm(duty) {
   $("#t-date").value = duty.date || todayISO();
   $("#t-time").value = fmt(duty.time);
   reportTouched = true; // editing an existing duty: its Report is meaningful, don't auto-overwrite
+  long9hOverrideOff = false; // allow the +1h to auto-select for this duty
   $("#t-dep").value = duty.dep || "";
   $("#t-arr").value = duty.arr || "";
   $("#t-sectors").value = duty.sectors || 1;
@@ -707,6 +726,7 @@ function startNextDutyForm() {
   $("#t-cdCap").value = "00:00";
   $("#t-time").value = "06:00";
   reportTouched = false; // fresh duty: allow the off-block to pre-fill the Report
+  long9hOverrideOff = false; // allow the +1h to auto-select for this duty
   // The first duty defaults to today; each next duty to the day after the last.
   if (last && last.date) {
     const dnext = new Date(last.date + "T00:00:00");
@@ -815,8 +835,6 @@ function legInputRow(i, leg) {
       <div><label class="sublabel">On-block (arrival) <span class="hint">— optional</span></label>
         <input type="time" class="leg-f hhmm" data-i="${i}" data-f="on" value="${onDisplay != null ? fmt(onDisplay) : "00:00"}"></div>
     </div>
-    <div><label class="sublabel">Flight time <span class="hint">— airborne; for the &gt;9h long-sector +1h</span></label>
-      <input type="time" class="leg-f hhmm" data-i="${i}" data-f="trip" ${t("trip")}></div>
   </div>`;
 }
 function renderLegsForm(sectors, legs) {
@@ -856,9 +874,9 @@ function legBlock(l) {
   if (l.dep != null && l.on != null) return (((l.on - l.dep) % 1440) + 1440) % 1440;
   return (l.taxiOut || 0) + (l.trip || 0) + (l.taxiIn || 0);
 }
-// Continuous (airborne) flight time for one sector, in minutes, for the
-// CS FTL.1.205(c)(4) long-sector +1h check. Uses the entered Flight time.
-const legFlight = (l) => (l.trip != null ? l.trip : null);
+// Per EASA ORO.FTL.105(13), "flight time" for aeroplanes is the block time
+// (off-block → on-block), so the CS FTL.1.205(c)(4) ">9h continuous flight time"
+// check uses legBlock directly.
 
 // Compute one duty's FDP + acclimatisation relative to the trip reference instant.
 function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMin = 60, preOutMin = 60) {
@@ -930,10 +948,10 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
   const effPlanned = duty.planned != null ? duty.planned : scheduleFdpMin;
 
   // CS FTL.1.205(c)(4): +1h is allowed only for an in-flight-rest (augmented) FDP
-  // of at most 2 sectors that includes one sector of >9h continuous (airborne)
-  // flight time. Auto-detect it from the entered per-sector Flight time.
+  // of at most 2 sectors that includes one sector of >9h flight time (block time,
+  // off-block → on-block). Auto-detect it from the entered off/on-blocks.
   const autoLong9h =
-    duty.ext === "inflightRest" && (duty.sectors || 0) <= 2 && dLegs.some((l) => (legFlight(l) || 0) > 540);
+    duty.ext === "inflightRest" && (duty.sectors || 0) <= 2 && dLegs.some((l) => legBlock(l) > 540);
 
   const res = computeFDP({
     reportMin: reportMinForTable,
@@ -942,7 +960,7 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
     extension: duty.ext,
     restClass: duty.restClass,
     additionalCrew: duty.addCrew,
-    longSector9h: duty.long9h || autoLong9h,
+    longSector9h: duty.long9h, // the checkbox is auto-selected when eligible; see syncLong9hAuto
     breakMin: duty.breakMin,
     splitPrePostMin: duty.splitPpf,
     breakStartMin: duty.breakStart,
@@ -1071,10 +1089,8 @@ function renderDutyCard(duty, c, i) {
         : ""
     }
     ${
-      duty.ext === "inflightRest" && (duty.long9h || c.autoLong9h) && duty.sectors <= 2
-        ? `<div class="cd-line">Incl. <strong>+1h long-haul augmentation</strong>${
-            c.autoLong9h && !duty.long9h ? ' <span class="cd-plus">(auto: sector &gt; 9h flight)</span>' : ""
-          } <span class="cd-plus">(base ${fmt(c.res.maxFDPMinutes - 60)})</span></div>`
+      duty.ext === "inflightRest" && duty.long9h && duty.sectors <= 2
+        ? `<div class="cd-line">Incl. <strong>+1h long-haul augmentation</strong> <span class="cd-plus">(base ${fmt(c.res.maxFDPMinutes - 60)})</span></div>`
         : ""
     }
     ${verdict}
@@ -1425,6 +1441,7 @@ function syncSignOn() {
 
 // Live preview of the duty being built (before adding it).
 function renderTripPreview() {
+  syncLong9hAuto(); // auto-select the +1h checkbox before reading the form
   const trip = loadTrip();
   const homeAp = resolveAirport($("#t-home").value);
   const mode = segValue("t-mode") || "LT";
@@ -1459,10 +1476,11 @@ function renderTripPreview() {
       c.preMin != null ? `Pre-flight / sign-on: +${fmt(c.preMin)} (Report → off-blocks)` : "";
   const autoHint = $("#t-long9h-auto");
   if (autoHint)
-    autoHint.textContent =
-      c.autoLong9h && !duty.long9h
-        ? "Auto-toegepast: een sector > 9 h vliegtijd bij ≤ 2 sectoren (CS FTL.1.205(c)(4))."
-        : "";
+    autoHint.textContent = c.autoLong9h
+      ? duty.long9h
+        ? "+1h augmentation geselecteerd — een sector > 9 h (≤ 2 sectoren). Zet uit als niet bruikbaar."
+        : "+1h niet toegepast — vink aan om de long-haul augmentation te gebruiken (sector > 9 h, ≤ 2 sectoren)."
+      : "";
   $("#t-preview").innerHTML = `<div class="pv"><span>Max FDP${cdOn ? " (CD)" : ""}${st}</span><span class="pvv">${fmt(c.effMaxMinutes)}${son} · ${onLbl} ${ct(c.reportMin + c.effMaxMinutes)}${ob}</span></div>${dst}`;
 }
 
@@ -1517,8 +1535,16 @@ function wireTrip() {
     renderTripPreview();
   });
 
-  // live preview + persist home/mode on changes
-  $$("#view-trip input, #view-trip select").forEach((el) => el.addEventListener("input", renderTripPreview));
+  // live preview + persist home/mode on changes (the +1h checkbox has its own
+  // handler below so it can record an explicit user override)
+  $$("#view-trip input, #view-trip select").forEach((el) => {
+    if (el.id === "t-long9h") return;
+    el.addEventListener("input", renderTripPreview);
+  });
+  $("#t-long9h").addEventListener("change", () => {
+    long9hOverrideOff = currentLong9hEligible() && !$("#t-long9h").checked;
+    renderTripPreview();
+  });
   $("#t-mode").addEventListener("click", (e) => {
     if (e.target.closest("button")) {
       const t = loadTrip();
