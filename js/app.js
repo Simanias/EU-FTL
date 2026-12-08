@@ -1892,18 +1892,42 @@ document.addEventListener("change", (e) => {
 });
 
 // iPad: an empty time field opens its wheel at the CURRENT time and renders a bit
-// narrow. On focus, pre-fill "00:00" so the wheel starts at midnight and the box
-// keeps its full size; on blur, revert to empty (--:--) when the user didn't pick
-// anything, so a truly empty field stays distinguishable from a real 00:00.
+// narrow. On focus, pre-fill a sensible start time so the wheel starts there and
+// the box keeps its full size; on blur, revert to empty (--:--) when the user
+// didn't pick anything, so a truly empty field stays distinguishable from a real 00:00.
 function isTimeHhmm(el) {
   return el && el.classList && el.classList.contains("hhmm") && el.type === "time";
+}
+// Starting value for an empty block-time field, so tapping it opens the wheel near
+// the previous chronological time (less scrolling): off-block 1 → Report; on-block i
+// → its own off-block; off-block i → the previous sector's on-block. Falls back
+// down the chain and finally to Report / 00:00 when earlier fields are still empty.
+function legSeedMin(el) {
+  const i = +el.dataset.i;
+  const f = el.dataset.f;
+  const legT = (k, g) => {
+    const e = document.querySelector(`#t-legs .leg-f[data-i="${k}"][data-f="${g}"]`);
+    return e ? parseHHMM(e.value) : null;
+  };
+  const report = parseHHMM(($("#t-time") || {}).value);
+  const firstNonNull = (...vals) => {
+    for (const v of vals) if (v != null) return v;
+    return null;
+  };
+  if (f === "dep") {
+    return i === 0 ? report : firstNonNull(legT(i - 1, "on"), legT(i - 1, "dep"), report);
+  }
+  // on-block: start at its own off-block, else the previous on-block, else Report
+  return firstNonNull(legT(i, "dep"), legT(i - 1, "on"), report);
 }
 document.addEventListener("focusin", (e) => {
   const el = e.target;
   if (!isTimeHhmm(el)) return;
   if (el.value === "") {
     el.dataset.pending00 = "1"; // injected only to position the wheel
-    el.value = "00:00";
+    const isLeg = el.classList.contains("leg-f") && el.dataset.i != null && el.dataset.f;
+    const seed = isLeg ? legSeedMin(el) : null;
+    el.value = seed != null ? fmt(seed) : "00:00";
   }
 });
 document.addEventListener(

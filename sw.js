@@ -2,7 +2,7 @@
 // Strategy: network-first for the app shell (HTML/JS/CSS) so an online launch
 // always gets the latest version, with a cache fallback for offline use.
 // Other assets (icons, manifest, fonts) are cache-first for speed.
-const CACHE = "eu-ftl-v48";
+const CACHE = "eu-ftl-v49";
 const ASSETS = [
   "./",
   "./index.html",
