@@ -122,11 +122,11 @@ function readFdpInputs() {
     longSector9h: $("#long9h").checked,
     breakMin: parseInt($("#breakMin").value, 10) || 0,
     splitPrePostMin: parseInt($("#splitPpf").value, 10) || 30,
-    breakStartMin: parseHHMM($("#breakStart").value),
+    breakStartMin: parseHHMM($("#breakStart").value) || null,
     suitableAccommodation: $("#suitableAcc").checked,
     standby: segValue("standby"),
     standbyDurMin: parseInt($("#standbyDur").value, 10) || 0,
-    plannedFdpMin: parseHHMM($("#planned").value),
+    plannedFdpMin: parseHHMM($("#planned").value) || null,
     commandersDiscretion: $("#cd").checked,
   };
 }
@@ -626,11 +626,11 @@ function fillDutyForm(duty) {
   $("#t-long9h").checked = !!duty.long9h;
   $("#t-breakMin").value = duty.breakMin || 180;
   $("#t-splitPpf").value = duty.splitPpf || 30;
-  $("#t-breakStart").value = duty.breakStart != null ? fmt(duty.breakStart) : "";
+  $("#t-breakStart").value = duty.breakStart != null ? fmt(duty.breakStart) : "00:00";
   $("#t-suitableAcc").checked = duty.suitableAcc !== false;
-  $("#t-planned").value = duty.planned != null ? fmt(duty.planned) : "";
+  $("#t-planned").value = duty.planned != null ? fmt(duty.planned) : "00:00";
   $("#t-cd").checked = !!duty.cd;
-  $("#t-cdCap").value = duty.cdCap != null ? fmt(duty.cdCap) : "";
+  $("#t-cdCap").value = duty.cdCap != null ? fmt(duty.cdCap) : "00:00";
   renderLegsForm(duty.sectors || 1, dutyLegs(duty));
   toggleTripOptions();
   syncRestHome();
@@ -700,11 +700,11 @@ function startNextDutyForm() {
   $("#t-long9h").checked = false;
   $("#t-breakMin").value = 180;
   $("#t-splitPpf").value = 30;
-  $("#t-breakStart").value = "";
+  $("#t-breakStart").value = "00:00";
   $("#t-suitableAcc").checked = true;
-  $("#t-planned").value = "";
+  $("#t-planned").value = "00:00";
   $("#t-cd").checked = false;
-  $("#t-cdCap").value = "";
+  $("#t-cdCap").value = "00:00";
   $("#t-time").value = "06:00";
   reportTouched = false; // fresh duty: allow the off-block to pre-fill the Report
   // The first duty defaults to today; each next duty to the day after the last.
@@ -795,15 +795,18 @@ function readSectorsTrip() {
   return Math.max(1, Math.min(12, parseInt($("#t-sectors").value, 10) || 1));
 }
 function legInputRow(i, leg) {
-  const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : ""}"`;
+  // Lege (niet-ingevulde) velden tonen 00:00, zodat de iOS-tijdkiezer bij 00:00
+  // begint i.p.v. naar de huidige tijd te springen. 00:00 telt bij het uitlezen
+  // als "niet ingevuld" (zie readLegs).
+  const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : "00:00"}"`;
   return `<div class="leg">
     <div class="leg-h">Sector ${i + 1}</div>
     <div><label class="sublabel">Departure (off-block) <span class="hint">— planned, optional</span></label>
-      <input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="dep" value="${leg.dep != null ? fmt(leg.dep) : ""}"></div>
+      <input type="time" class="leg-f hhmm" data-i="${i}" data-f="dep" value="${leg.dep != null ? fmt(leg.dep) : "00:00"}"></div>
     <div class="row">
-      <div><label class="sublabel">Taxi-out</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="taxiOut" ${t("taxiOut")}></div>
-      <div><label class="sublabel">Trip</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="trip" ${t("trip")}></div>
-      <div><label class="sublabel">Taxi-in</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="taxiIn" ${t("taxiIn")}></div>
+      <div><label class="sublabel">Taxi-out</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="taxiOut" ${t("taxiOut")}></div>
+      <div><label class="sublabel">Trip</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="trip" ${t("trip")}></div>
+      <div><label class="sublabel">Taxi-in</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="taxiIn" ${t("taxiIn")}></div>
     </div>
   </div>`;
 }
@@ -826,7 +829,8 @@ function readLegs() {
   $$("#t-legs .leg-f").forEach((el) => {
     const i = +el.dataset.i;
     legs[i] = legs[i] || {};
-    legs[i][el.dataset.f] = parseHHMM(el.value);
+    // 00:00 geldt als "niet ingevuld" (de tijdkiezer start op 00:00).
+    legs[i][el.dataset.f] = parseHHMM(el.value) || null;
   });
   return legs;
 }
@@ -1327,11 +1331,11 @@ function readDutyForm() {
     long9h: $("#t-long9h").checked,
     breakMin: parseInt($("#t-breakMin").value, 10) || 0,
     splitPpf: parseInt($("#t-splitPpf").value, 10) || 30,
-    breakStart: parseHHMM($("#t-breakStart").value),
+    breakStart: parseHHMM($("#t-breakStart").value) || null,
     suitableAcc: $("#t-suitableAcc").checked,
-    planned: parseHHMM($("#t-planned").value),
+    planned: parseHHMM($("#t-planned").value) || null,
     cd: $("#t-cd").checked,
-    cdCap: parseHHMM($("#t-cdCap").value),
+    cdCap: parseHHMM($("#t-cdCap").value) || null,
     legs: readLegs(),
     restHome: $("#t-restHome").checked,
   };
@@ -1374,7 +1378,7 @@ function syncSignOn() {
   if (reportTouched) return; // the user set the Report by hand — leave it; pre-flight is derived
   const el = document.querySelector('#t-legs .leg-f[data-i="0"][data-f="dep"]');
   if (!el) return;
-  const firstDep = parseHHMM(el.value);
+  const firstDep = parseHHMM(el.value) || null; // 00:00 telt als "niet ingevuld"
   if (firstDep == null) return;
   const dep = $("#t-dep").value.trim().toUpperCase();
   const home = $("#t-home").value.trim().toUpperCase();
@@ -1659,18 +1663,19 @@ $$(".iata").forEach((el) =>
   })
 );
 
-// h:mm text fields (replacing native time pickers, which jump an empty field to
-// "now" on iOS). Keep typing to digits/colon; normalise to HH:MM on blur and
-// re-fire input so the live results update.
+// h:mm text fields: alleen nodig als een .hhmm-veld ooit een gewoon tekstveld is;
+// de tijdvelden zijn nu type="time" (iOS-wieltjes) en leveren altijd geldige HH:MM.
 document.addEventListener("input", (e) => {
   const el = e.target;
   if (!el || !el.classList || !el.classList.contains("hhmm")) return;
+  if (el.type === "time") return;
   const cleaned = el.value.replace(/[^\d:]/g, "").slice(0, 5);
   if (cleaned !== el.value) el.value = cleaned;
 });
 document.addEventListener("change", (e) => {
   const el = e.target;
   if (!el || !el.classList || !el.classList.contains("hhmm")) return;
+  if (el.type === "time") return;
   const v = parseHHMM(el.value);
   const norm = v == null ? "" : fmt(v);
   if (norm !== el.value) {
