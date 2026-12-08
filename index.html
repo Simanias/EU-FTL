@@ -52,7 +52,7 @@
           <label for="trip-start-date">Acclimatised since <span class="hint">— when you last reported at home base (start of trip)</span></label>
           <div class="row">
             <div><input type="date" id="trip-start-date" /></div>
-            <div><input type="time" id="trip-start-time" value="06:00" /></div>
+            <div><input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="trip-start-time" value="06:00" /></div>
           </div>
           <p class="hint">Leave this at your report time while still fresh / acclimatised at home base. Set it to the day &amp; time this trip started so the elapsed time counts toward Table&nbsp;1.</p>
           <div id="route-summary"></div>
@@ -69,7 +69,7 @@
         </div>
         <div class="row">
           <div class="hidden" id="report-date-wrap"><input type="date" id="report-date" /></div>
-          <div><input type="time" id="report" value="06:00" /></div>
+          <div><input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="report" value="06:00" /></div>
         </div>
 
         <label>Acclimatisation state <span class="badge hidden" id="accl-auto">auto</span></label>
@@ -131,7 +131,7 @@
             <span>Suitable accommodation provided</span>
           </label>
           <label for="breakStart">Break start time <span class="hint">— optional; to deduct WOCL time without suitable accommodation</span></label>
-          <input type="time" id="breakStart" value="" />
+          <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="breakStart" value="" />
         </div>
 
         <label>Preceding standby</label>
@@ -153,7 +153,7 @@
         <p class="hint">Extends the limit by up to 2h (3h for augmented crew). A planned +1h extension leaves only 1h of CD. Not a planning tool — a commander's decision for unforeseen circumstances that begin at/after reporting; a report to the operator is required. ORO.FTL.205(f) / CS&nbsp;FTL.1.230.</p>
 
         <label for="planned">Your planned/actual FDP <span class="hint">— optional, for a within-limits check</span></label>
-        <input type="time" id="planned" value="" />
+        <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="planned" value="" />
       </div>
 
       <div class="card result-card">
@@ -213,7 +213,7 @@
         <h2 id="t-form-title">Duty 1</h2>
         <div class="row">
           <div><label for="t-date">Date</label><input type="date" id="t-date" /></div>
-          <div><label for="t-time">Report <span class="hint">— sign-on</span></label><input type="time" id="t-time" value="06:00" /></div>
+          <div><label for="t-time">Report <span class="hint">— sign-on</span></label><input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="t-time" value="06:00" /></div>
         </div>
         <p class="hint" id="t-pre-info"></p>
         <div class="row">
@@ -270,15 +270,15 @@
           </div>
           <label class="check"><input type="checkbox" id="t-suitableAcc" checked /><span>Suitable accommodation</span></label>
           <label for="t-breakStart">Break start <span class="hint">— optional, for WOCL deduction</span></label>
-          <input type="time" id="t-breakStart" value="" />
+          <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="t-breakStart" value="" />
         </div>
         <label class="check"><input type="checkbox" id="t-cd" /><span>Commander's discretion (CD) <span class="hint">— ORO.FTL.205(f)</span></span></label>
         <div id="t-opt-cd" class="opt hidden">
           <label for="t-cdCap">CD margin <span class="hint">— max extension; default 2:00, 3:00 augmented (in-flight rest), 1:00 with +1h extension</span></label>
-          <input type="time" id="t-cdCap" value="" />
+          <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="t-cdCap" value="" />
         </div>
         <label for="t-planned">Planned/actual FDP <span class="hint">— optional; also used for the rest &amp; within-limits check</span></label>
-        <input type="time" id="t-planned" value="" />
+        <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="t-planned" value="" />
         <label>Block times <span class="hint">— optional; latest off-blocks for the max FDP, per sector</span></label>
         <div id="t-legs"></div>
         <label class="check"><input type="checkbox" id="t-restHome" /><span>Rest at home base after this duty <span class="hint">— auto: checked when To (last sector) equals home base</span></span></label>
@@ -308,8 +308,8 @@
         <h2>Add duty</h2>
         <div class="row">
           <div><label for="log-date">Date</label><input type="date" id="log-date" /></div>
-          <div><label for="log-duty">Duty (h:mm)</label><input type="time" id="log-duty" value="00:00" /></div>
-          <div><label for="log-flight">Block (h:mm)</label><input type="time" id="log-flight" value="00:00" /></div>
+          <div><label for="log-duty">Duty (h:mm)</label><input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="log-duty" value="00:00" /></div>
+          <div><label for="log-flight">Block (h:mm)</label><input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="log-flight" value="00:00" /></div>
         </div>
         <button class="primary" id="log-add">Add to log</button>
       </div>
@@ -328,7 +328,7 @@
       <div class="card">
         <h2>Minimum rest (ORO.FTL.235)</h2>
         <label for="rest-duty">Preceding duty period (h:mm)</label>
-        <input type="time" id="rest-duty" value="10:00" />
+        <input type="text" inputmode="numeric" autocomplete="off" class="hhmm" placeholder="hh:mm" maxlength="5" id="rest-duty" value="10:00" />
         <label>Location</label>
         <div class="segmented" id="rest-loc" role="group">
           <button type="button" data-v="1" class="on">Home base</button>

@@ -394,8 +394,19 @@ export function fmt(min) {
 }
 
 export function parseHHMM(str) {
-  if (!str) return null;
-  const m = String(str).match(/^(\d{1,2}):(\d{2})$/);
-  if (!m) return null;
-  return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  if (str == null) return null;
+  const s = String(str).trim();
+  if (!s) return null;
+  // Colon form: H:MM / HH:MM / H:M
+  let m = s.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  // Bare digits (numeric keypad has no colon): 1-2 digits = whole hours,
+  // 3-4 digits = last two are minutes (e.g. "920" -> 9:20, "0920" -> 09:20).
+  m = s.match(/^(\d{1,4})$/);
+  if (m) {
+    const d = m[1];
+    if (d.length <= 2) return parseInt(d, 10) * 60;
+    return parseInt(d.slice(0, -2), 10) * 60 + parseInt(d.slice(-2), 10);
+  }
+  return null;
 }

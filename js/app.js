@@ -799,11 +799,11 @@ function legInputRow(i, leg) {
   return `<div class="leg">
     <div class="leg-h">Sector ${i + 1}</div>
     <div><label class="sublabel">Departure (off-block) <span class="hint">— planned, optional</span></label>
-      <input type="time" class="leg-f" data-i="${i}" data-f="dep" value="${leg.dep != null ? fmt(leg.dep) : ""}"></div>
+      <input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="dep" value="${leg.dep != null ? fmt(leg.dep) : ""}"></div>
     <div class="row">
-      <div><label class="sublabel">Taxi-out</label><input type="time" class="leg-f" data-i="${i}" data-f="taxiOut" ${t("taxiOut")}></div>
-      <div><label class="sublabel">Trip</label><input type="time" class="leg-f" data-i="${i}" data-f="trip" ${t("trip")}></div>
-      <div><label class="sublabel">Taxi-in</label><input type="time" class="leg-f" data-i="${i}" data-f="taxiIn" ${t("taxiIn")}></div>
+      <div><label class="sublabel">Taxi-out</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="taxiOut" ${t("taxiOut")}></div>
+      <div><label class="sublabel">Trip</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="trip" ${t("trip")}></div>
+      <div><label class="sublabel">Taxi-in</label><input type="text" inputmode="numeric" autocomplete="off" class="leg-f hhmm" placeholder="hh:mm" maxlength="5" data-i="${i}" data-f="taxiIn" ${t("taxiIn")}></div>
     </div>
   </div>`;
 }
@@ -1658,6 +1658,26 @@ $$(".iata").forEach((el) =>
     try { el.setSelectionRange(p, p); } catch {}
   })
 );
+
+// h:mm text fields (replacing native time pickers, which jump an empty field to
+// "now" on iOS). Keep typing to digits/colon; normalise to HH:MM on blur and
+// re-fire input so the live results update.
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el || !el.classList || !el.classList.contains("hhmm")) return;
+  const cleaned = el.value.replace(/[^\d:]/g, "").slice(0, 5);
+  if (cleaned !== el.value) el.value = cleaned;
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (!el || !el.classList || !el.classList.contains("hhmm")) return;
+  const v = parseHHMM(el.value);
+  const norm = v == null ? "" : fmt(v);
+  if (norm !== el.value) {
+    el.value = norm;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+});
 
 recalc();
 calcRest();
