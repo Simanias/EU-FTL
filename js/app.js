@@ -11,6 +11,7 @@ import {
   localToInstant,
   localClock,
   acclimatisationState,
+  foldTzDiff,
 } from "./ftl.js";
 import {
   loadLog,
@@ -197,7 +198,13 @@ function computeRoute() {
 
   const state = acclimatisationState({ timeDiffHours, elapsedMin });
   const acclimatised = state.code !== "X";
-  const reportMinForTable = state.code === "B" ? homeClock.min : depClock.min;
+  // GM1 ORO.FTL.105(2): when the reporting point lies within the 2 h band around
+  // the acclimatised (home) time, the reference time is the LOCAL time at the
+  // reporting point — Table 1 is only consulted for a difference > 2 h. So the
+  // home-base reference time applies only to a state-B duty more than 2 h away.
+  const withinBand = Math.abs(foldTzDiff(timeDiffHours)) <= 2;
+  const refIsHome = state.code === "B" && !withinBand;
+  const reportMinForTable = refIsHome ? homeClock.min : depClock.min;
 
   let arrClock = null,
     flightDiffHours = null,
@@ -224,6 +231,8 @@ function computeRoute() {
     elapsedMin,
     state,
     acclimatised,
+    withinBand,
+    refIsHome,
     reportMinForTable,
     flightDiffHours,
     homeArrDiffHours,
@@ -255,9 +264,10 @@ function line(k, v) {
 function renderRouteSummary(route) {
   const rows = [];
   const st = route.state.code;
+  const refHome = route.refIsHome; // reference time = home (only state B beyond 2 h)
   rows.push(line(`Time difference (${route.dep.code} vs home ${route.home.code})`, signedHM(route.timeDiffHours)));
   rows.push(line("Elapsed since home-base report", fmt(route.elapsedMin)));
-  if (st === "B") {
+  if (refHome) {
     const left = 48 * 60 - route.elapsedMin;
     rows.push(line("48 h home-acclimatised window", left > 0 ? `${fmt(left)} left` : "elapsed"));
   }
@@ -266,17 +276,21 @@ function renderRouteSummary(route) {
     rows.push(line(`Destination vs home (${route.arr.code} vs ${route.home.code})`, signedHM(route.homeArrDiffHours)));
   }
   const cls = st === "X" ? "unknown" : "accl";
-  const title =
-    st === "X"
-      ? "State X — unknown acclimatisation"
-      : `State ${st} — acclimatised to ${st === "B" ? route.home.code + " (home)" : route.dep.code + " (local)"}`;
+  const refCode = refHome ? route.home.code : route.dep.code;
+  let title;
+  if (st === "X") title = "State X — unknown acclimatisation";
+  else if (route.withinBand)
+    title = `Acclimatised — reference ${route.dep.code} (local, within 2 h of ${route.home.code})`;
+  else title = `State ${st} — acclimatised to ${refHome ? route.home.code + " (home)" : route.dep.code + " (local)"}`;
   const used =
     st === "X"
       ? "Table 3 (unknown state) applies"
-      : `Table 2 at ${fmt(route.reportMinForTable)} ${st === "B" ? route.home.code : route.dep.code} local`;
+      : `Table 2 at ${fmt(route.reportMinForTable)} ${refCode} local`;
   let why = "";
-  if (st === "B")
-    why = `<small>Within the first 48 h after your home-base report → acclimatised to the 2 h band around your reference (home) time.</small>`;
+  if (route.withinBand)
+    why = `<small>${route.dep.code} is within the 2 h band around your reference (${route.home.code}) time → still acclimatised; the reference time is the local reporting time. GM1 ORO.FTL.105(2).</small>`;
+  else if (st === "B")
+    why = `<small>More than 2 h from home but within the first 48 h after your home-base report → still acclimatised to your reference (home) time.</small>`;
   else if (st === "D")
     why = `<small>More than 48 h elapsed and re-acclimatised to the local zone.</small>`;
   rows.push(`<div class="route-state ${cls}">${title}<small>${used}</small>${why}</div>`);
@@ -309,9 +323,11 @@ function applyRouteUI(route) {
     $("#accl-hint").textContent =
       route.state.code === "X"
         ? "Computed from your route (Table 1): unknown state → Table 3."
-        : route.state.code === "B"
-          ? `Computed from your route (Table 1): within 48 h of your home-base report → still acclimatised to ${route.home.code} (reference), Table 2 at ${fmt(route.reportMinForTable)} ${route.home.code} local.`
-          : `Computed from your route (Table 1): re-acclimatised to ${route.dep.code} (local), Table 2 at ${fmt(route.reportMinForTable)} ${route.dep.code} local.`;
+        : route.withinBand
+          ? `Computed from your route: ${route.dep.code} is within the 2 h band around ${route.home.code} → acclimatised, reference = local time, Table 2 at ${fmt(route.reportMinForTable)} ${route.dep.code} local. GM1 ORO.FTL.105(2).`
+          : route.refIsHome
+            ? `Computed from your route (Table 1): within 48 h of your home-base report → still acclimatised to ${route.home.code} (reference), Table 2 at ${fmt(route.reportMinForTable)} ${route.home.code} local.`
+            : `Computed from your route (Table 1): re-acclimatised to ${route.dep.code} (local), Table 2 at ${fmt(route.reportMinForTable)} ${route.dep.code} local.`;
     renderRouteSummary(route);
   } else {
     $("#report-mode").classList.add("hidden");
@@ -1054,6 +1070,8 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
   let state = null;
   let timeDiffHours = null;
   let elapsedMin = null;
+  let withinBand = false;
+  let refIsHome = false;
   if (homeAp && !homeAp.missing && depAp && !depAp.missing) {
     const homeClock = localClock(homeAp.z, reportInstant);
     const depClock = localClock(depAp.z, reportInstant);
@@ -1062,7 +1080,12 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
       elapsedMin = refInstant ? Math.max(0, Math.round((reportInstant - refInstant) / 60000)) : 0;
       state = acclimatisationState({ timeDiffHours, elapsedMin });
       acclimatised = state.code !== "X";
-      reportMinForTable = state.code === "B" ? homeClock.min : depClock.min;
+      // GM1 ORO.FTL.105(2): within the 2 h band around the home (reference) time
+      // the reference time is the LOCAL reporting time; the home reference applies
+      // only to a state-B duty more than 2 h away (Table 1 is for a diff > 2 h).
+      withinBand = Math.abs(foldTzDiff(timeDiffHours)) <= 2;
+      refIsHome = state.code === "B" && !withinBand;
+      reportMinForTable = refIsHome ? homeClock.min : depClock.min;
     }
   }
 
@@ -1166,7 +1189,7 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
     offBlocksMin = clock(latestOffLast); // headline = last sector latest off-blocks
   }
 
-  return { depAp, arrAp, reportInstant, endInstant, arrInstant, acclimatised, reportMinForTable, state, res, fdpMin, scheduleFdpMin, postMin, dutyPeriodMin, legs, schedule, slackMin, offBlocksMin, effMaxMinutes: effMax, reportMin: signOnMin, preMin, atHome, dstJumps, elapsedMin, timeDiffHours, autoLong9h };
+  return { depAp, arrAp, reportInstant, endInstant, arrInstant, acclimatised, reportMinForTable, state, withinBand, refIsHome, res, fdpMin, scheduleFdpMin, postMin, dutyPeriodMin, legs, schedule, slackMin, offBlocksMin, effMaxMinutes: effMax, reportMin: signOnMin, preMin, atHome, dstJumps, elapsedMin, timeDiffHours, autoLong9h };
 }
 
 function renderDutyCard(duty, c, i) {
@@ -1300,19 +1323,20 @@ function showDutyReferences(duty, c, i) {
   });
   // Explain how the reference time (the "Start of FDP" row) is built up.
   if (c.state && c.acclimatised && duty.ext !== "inflightRest") {
-    const code = c.state.code; // B (home) or D (local)
     const trip = loadTrip();
     const homeAp = resolveAirport(trip.home);
-    const refZone = code === "B" ? homeAp : c.depAp;
+    const refZone = c.refIsHome ? homeAp : c.depAp; // reference time zone actually used
     const refCode = refZone && refZone.code ? refZone.code : "—";
     const off = refZone && !refZone.missing ? tzOffsetMinutes(refZone.z, c.reportInstant) : null;
     const offLbl = off != null ? utcOffsetLabel(off) : "";
     const depCode = c.depAp && !c.depAp.missing ? c.depAp.code : duty.dep || "—";
+    const homeCode = homeAp && homeAp.code ? homeAp.code : "home";
     const modeLabel = duty.modeLabel || (trip.mode === "UTC" ? "Z" : "LT");
     const elapsed = c.elapsedMin != null ? `${fmt(c.elapsedMin)} since home report` : "";
-    const why =
-      code === "B"
-        ? `${elapsed ? `${elapsed}, ` : ""}within 48 h → still acclimatised to home ${refCode}`
+    const why = c.withinBand
+      ? `${depCode} within 2 h of ${homeCode} → acclimatised, reference = local time (GM1 ORO.FTL.105(2))`
+      : c.refIsHome
+        ? `${elapsed ? `${elapsed}, ` : ""}over 2 h but within 48 h → still acclimatised to home ${refCode}`
         : `${elapsed ? `${elapsed}, ` : ""}over 48 h → re-acclimatised to the local zone ${refCode}`;
     $("#ref-context").innerHTML =
       `Reference time <strong>${fmt(c.reportMinForTable)}</strong> = report ${fmt(c.reportMin)} ${modeLabel} at ${depCode}` +
