@@ -795,7 +795,7 @@ function readSectorsTrip() {
   return Math.max(1, Math.min(12, parseInt($("#t-sectors").value, 10) || 1));
 }
 function legInputRow(i, leg) {
-  const t = (name) => `value="${fmt(leg[name] || 0)}"`;
+  const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : ""}"`;
   return `<div class="leg">
     <div class="leg-h">Sector ${i + 1}</div>
     <div><label class="sublabel">Departure (off-block) <span class="hint">— planned, optional</span></label>
@@ -826,7 +826,7 @@ function readLegs() {
   $$("#t-legs .leg-f").forEach((el) => {
     const i = +el.dataset.i;
     legs[i] = legs[i] || {};
-    legs[i][el.dataset.f] = el.dataset.f === "dep" ? parseHHMM(el.value) : parseHHMM(el.value) || 0;
+    legs[i][el.dataset.f] = parseHHMM(el.value);
   });
   return legs;
 }
