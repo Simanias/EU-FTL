@@ -798,16 +798,25 @@ function legInputRow(i, leg) {
   // Lege (niet-ingevulde) velden tonen 00:00, zodat de iOS-tijdkiezer bij 00:00
   // begint i.p.v. naar de huidige tijd te springen. 00:00 telt bij het uitlezen
   // als "niet ingevuld" (zie readLegs).
+  // Back-compat: an old saved leg has taxi-out/trip/taxi-in but no on-block.
+  // Show the computed on-block so re-saving keeps the block time intact.
+  const onDisplay =
+    leg.on != null
+      ? leg.on
+      : leg.dep != null && (leg.taxiOut || leg.trip || leg.taxiIn)
+        ? (leg.dep + (leg.taxiOut || 0) + (leg.trip || 0) + (leg.taxiIn || 0)) % 1440
+        : null;
   const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : "00:00"}"`;
   return `<div class="leg">
     <div class="leg-h">Sector ${i + 1}</div>
-    <div><label class="sublabel">Departure (off-block) <span class="hint">— planned, optional</span></label>
-      <input type="time" class="leg-f hhmm" data-i="${i}" data-f="dep" value="${leg.dep != null ? fmt(leg.dep) : "00:00"}"></div>
     <div class="row">
-      <div><label class="sublabel">Taxi-out</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="taxiOut" ${t("taxiOut")}></div>
-      <div><label class="sublabel">Trip</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="trip" ${t("trip")}></div>
-      <div><label class="sublabel">Taxi-in</label><input type="time" class="leg-f hhmm" data-i="${i}" data-f="taxiIn" ${t("taxiIn")}></div>
+      <div><label class="sublabel">Off-block (departure) <span class="hint">— optional</span></label>
+        <input type="time" class="leg-f hhmm" data-i="${i}" data-f="dep" ${t("dep")}></div>
+      <div><label class="sublabel">On-block (arrival) <span class="hint">— optional</span></label>
+        <input type="time" class="leg-f hhmm" data-i="${i}" data-f="on" value="${onDisplay != null ? fmt(onDisplay) : "00:00"}"></div>
     </div>
+    <div><label class="sublabel">Flight time <span class="hint">— airborne; for the &gt;9h long-sector +1h</span></label>
+      <input type="time" class="leg-f hhmm" data-i="${i}" data-f="trip" ${t("trip")}></div>
   </div>`;
 }
 function renderLegsForm(sectors, legs) {
@@ -840,7 +849,16 @@ function dutyLegs(duty) {
   if (duty.taxiOut || duty.trip || duty.taxiIn) return [{ taxiOut: duty.taxiOut, trip: duty.trip, taxiIn: duty.taxiIn }];
   return [];
 }
-const legBlock = (l) => (l.taxiOut || 0) + (l.trip || 0) + (l.taxiIn || 0);
+// Block time (off-blocks → on-blocks) for one sector. Prefer the entered
+// on-block; fall back to the old taxi-out + trip + taxi-in breakdown so saved
+// trips from before the on-block field keep working. Wrap across midnight.
+function legBlock(l) {
+  if (l.dep != null && l.on != null) return (((l.on - l.dep) % 1440) + 1440) % 1440;
+  return (l.taxiOut || 0) + (l.trip || 0) + (l.taxiIn || 0);
+}
+// Continuous (airborne) flight time for one sector, in minutes, for the
+// CS FTL.1.205(c)(4) long-sector +1h check. Uses the entered Flight time.
+const legFlight = (l) => (l.trip != null ? l.trip : null);
 
 // Compute one duty's FDP + acclimatisation relative to the trip reference instant.
 function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMin = 60, preOutMin = 60) {
@@ -888,27 +906,10 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
     }
   }
 
-  const res = computeFDP({
-    reportMin: reportMinForTable,
-    acclimatised,
-    sectors: duty.sectors,
-    extension: duty.ext,
-    restClass: duty.restClass,
-    additionalCrew: duty.addCrew,
-    longSector9h: duty.long9h,
-    breakMin: duty.breakMin,
-    splitPrePostMin: duty.splitPpf,
-    breakStartMin: duty.breakStart,
-    suitableAccommodation: duty.suitableAcc,
-    plannedFdpMin: duty.planned,
-    commandersDiscretion: !!duty.cd,
-    cdCapMin: duty.cd ? duty.cdCap : null,
-  });
-  // Planned on-blocks from the real block schedule (last sector's dep + block),
-  // giving the actual planned FDP = sign-on → last on-blocks.
-  // Unwrap each sector's off-block onto a continuous timeline anchored at
-  // sign-on, so a duty crossing midnight keeps its correct ordering: a 05:07
-  // off-block after a 20:00 sign-on is the next day (+1440), not 15 h earlier.
+  // Planned on-blocks from the entered block schedule, giving the derived FDP
+  // = sign-on → last on-blocks. Unwrap each sector's off-block onto a continuous
+  // timeline anchored at sign-on, so a duty crossing midnight keeps its correct
+  // ordering: a 05:07 off-block after a 20:00 sign-on is the next day (+1440).
   const depAbs = [];
   {
     let floor = signOnMin; // an off-block can't precede sign-on or the prior on-block
@@ -924,8 +925,34 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
   const lastDepAbs = depAbs.length ? depAbs[depAbs.length - 1] : null;
   const scheduleFdpMin =
     lastLeg && lastDepAbs != null && legBlock(lastLeg) > 0 ? lastDepAbs + legBlock(lastLeg) - signOnMin : null;
-  // Manual planned FDP wins; else the real block schedule; else the regulatory max.
-  const fdpMin = duty.planned != null ? duty.planned : scheduleFdpMin != null ? scheduleFdpMin : res.maxFDPMinutes;
+  // FDP for the within-limits check and rest: manual planned wins, else the
+  // derived on-block schedule (so entering off/on-blocks computes the FDP itself).
+  const effPlanned = duty.planned != null ? duty.planned : scheduleFdpMin;
+
+  // CS FTL.1.205(c)(4): +1h is allowed only for an in-flight-rest (augmented) FDP
+  // of at most 2 sectors that includes one sector of >9h continuous (airborne)
+  // flight time. Auto-detect it from the entered per-sector Flight time.
+  const autoLong9h =
+    duty.ext === "inflightRest" && (duty.sectors || 0) <= 2 && dLegs.some((l) => (legFlight(l) || 0) > 540);
+
+  const res = computeFDP({
+    reportMin: reportMinForTable,
+    acclimatised,
+    sectors: duty.sectors,
+    extension: duty.ext,
+    restClass: duty.restClass,
+    additionalCrew: duty.addCrew,
+    longSector9h: duty.long9h || autoLong9h,
+    breakMin: duty.breakMin,
+    splitPrePostMin: duty.splitPpf,
+    breakStartMin: duty.breakStart,
+    suitableAccommodation: duty.suitableAcc,
+    plannedFdpMin: effPlanned,
+    commandersDiscretion: !!duty.cd,
+    cdCapMin: duty.cd ? duty.cdCap : null,
+  });
+  // Manual/derived planned FDP wins; else the regulatory max.
+  const fdpMin = effPlanned != null ? effPlanned : res.maxFDPMinutes;
   const postMin = tripPostMin; // trip-wide sign-off time, applied to every duty
   const dutyPeriodMin = fdpMin + postMin; // ORO.FTL.235 rest is based on the duty period
   const endInstant = new Date(reportInstant.getTime() + dutyPeriodMin * 60000); // sign-off = when rest starts
@@ -979,7 +1006,7 @@ function computeDuty(homeAp, mode, duty, refInstant, tripPostMin = 30, preHomeMi
     offBlocksMin = clock(latestOffLast); // headline = last sector latest off-blocks
   }
 
-  return { depAp, arrAp, reportInstant, endInstant, arrInstant, acclimatised, reportMinForTable, state, res, fdpMin, scheduleFdpMin, postMin, dutyPeriodMin, legs, schedule, slackMin, offBlocksMin, effMaxMinutes: effMax, reportMin: signOnMin, preMin, atHome, dstJumps, elapsedMin, timeDiffHours };
+  return { depAp, arrAp, reportInstant, endInstant, arrInstant, acclimatised, reportMinForTable, state, res, fdpMin, scheduleFdpMin, postMin, dutyPeriodMin, legs, schedule, slackMin, offBlocksMin, effMaxMinutes: effMax, reportMin: signOnMin, preMin, atHome, dstJumps, elapsedMin, timeDiffHours, autoLong9h };
 }
 
 function renderDutyCard(duty, c, i) {
@@ -1027,7 +1054,13 @@ function renderDutyCard(duty, c, i) {
     <div class="duty-fig">
       <div class="fig"><div class="k">Max FDP${cdOn ? " (CD)" : ""}</div><div class="v">${fmt(c.effMaxMinutes)}</div></div>
       <div class="fig"><div class="k">Latest on-blocks${cdOn ? " (CD)" : ""}</div><div class="v">${ct(c.reportMin + c.effMaxMinutes)}</div></div>
-      ${duty.planned ? `<div class="fig"><div class="k">Planned FDP</div><div class="v">${fmt(duty.planned)}</div></div>` : ""}
+      ${
+        duty.planned
+          ? `<div class="fig"><div class="k">Planned FDP</div><div class="v">${fmt(duty.planned)}</div></div>`
+          : c.scheduleFdpMin != null
+            ? `<div class="fig"><div class="k">FDP (on-blocks)</div><div class="v">${fmt(c.scheduleFdpMin)}</div></div>`
+            : ""
+      }
     </div>
     ${c.schedule && c.schedule.length ? renderLegSchedule(c.schedule, c.slackMin, isUTC, cdOn) : ""}
     ${
@@ -1038,8 +1071,10 @@ function renderDutyCard(duty, c, i) {
         : ""
     }
     ${
-      duty.ext === "inflightRest" && duty.long9h && duty.sectors <= 2
-        ? `<div class="cd-line">Incl. <strong>+1h long-haul augmentation</strong> <span class="cd-plus">(base ${fmt(c.res.maxFDPMinutes - 60)})</span></div>`
+      duty.ext === "inflightRest" && (duty.long9h || c.autoLong9h) && duty.sectors <= 2
+        ? `<div class="cd-line">Incl. <strong>+1h long-haul augmentation</strong>${
+            c.autoLong9h && !duty.long9h ? ' <span class="cd-plus">(auto: sector &gt; 9h flight)</span>' : ""
+          } <span class="cd-plus">(base ${fmt(c.res.maxFDPMinutes - 60)})</span></div>`
         : ""
     }
     ${verdict}
@@ -1422,6 +1457,12 @@ function renderTripPreview() {
   if (preInfo)
     preInfo.textContent =
       c.preMin != null ? `Pre-flight / sign-on: +${fmt(c.preMin)} (Report → off-blocks)` : "";
+  const autoHint = $("#t-long9h-auto");
+  if (autoHint)
+    autoHint.textContent =
+      c.autoLong9h && !duty.long9h
+        ? "Auto-toegepast: een sector > 9 h vliegtijd bij ≤ 2 sectoren (CS FTL.1.205(c)(4))."
+        : "";
   $("#t-preview").innerHTML = `<div class="pv"><span>Max FDP${cdOn ? " (CD)" : ""}${st}</span><span class="pvv">${fmt(c.effMaxMinutes)}${son} · ${onLbl} ${ct(c.reportMin + c.effMaxMinutes)}${ob}</span></div>${dst}`;
 }
 
