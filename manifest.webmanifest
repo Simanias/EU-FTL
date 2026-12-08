@@ -1,0 +1,26 @@
+{
+  "name": "EU-FTL — EASA Flight Time Limitations",
+  "short_name": "EU-FTL",
+  "description": "Bereken EASA FDP, cumulatieve limieten, standby en rust. Werkt offline.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f151c",
+  "theme_color": "#0b5cad",
+  "lang": "nl",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

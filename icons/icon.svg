@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EU-FTL">
+  <rect width="512" height="512" rx="96" fill="#0b5cad"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#ffffff" stroke-width="20" opacity="0.9"/>
+  <line x1="256" y1="256" x2="256" y2="146" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+  <line x1="256" y1="256" x2="336" y2="296" stroke="#ffd447" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="16" fill="#ffffff"/>
+  <text x="256" y="480" text-anchor="middle" font-family="Arial, sans-serif" font-size="66" font-weight="800" letter-spacing="1" fill="#ffffff">EU-FTL</text>
+</svg>

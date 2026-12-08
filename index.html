@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b5cad" />
+  <meta name="description" content="EASA Flight Time Limitations calculator — FDP, cumulative limits, standby and rest. Offline PWA." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EU-FTL" />
+  <title>EU-FTL — EASA FTL Calculator</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="app-bar">
+    <div class="logo">FTL</div>
+    <h1>EU-FTL</h1>
+    <div class="sub">EASA ORO.FTL<br />CS-FTL.1</div>
+  </header>
+
+  <main>
+    <!-- ================= FDP ================= -->
+    <section class="view active" id="view-fdp">
+      <!-- Route & time zones -->
+      <div class="card">
+        <h2>Route &amp; time zones <span class="hint">— optional; auto-detects acclimatisation</span></h2>
+
+        <label for="homebase">Home base (IATA)</label>
+        <input type="text" id="homebase" class="iata" maxlength="3" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" placeholder="e.g. AMS" />
+        <p class="hint ap-info" id="homebase-info"></p>
+
+        <div class="row">
+          <div>
+            <label for="dep">From — this duty (IATA)</label>
+            <input type="text" id="dep" class="iata" maxlength="3" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" placeholder="e.g. JFK" />
+            <p class="hint ap-info" id="dep-info"></p>
+          </div>
+          <div>
+            <label for="arr">To <span class="hint">— optional</span></label>
+            <input type="text" id="arr" class="iata" maxlength="3" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" placeholder="e.g. AMS" />
+            <p class="hint ap-info" id="arr-info"></p>
+          </div>
+        </div>
+
+        <div id="opt-route" class="opt hidden">
+          <label for="trip-start-date">Acclimatised since <span class="hint">— when you last reported at home base (start of trip)</span></label>
+          <div class="row">
+            <div><input type="date" id="trip-start-date" /></div>
+            <div><input type="time" id="trip-start-time" value="06:00" /></div>
+          </div>
+          <p class="hint">Leave this at your report time while still fresh / acclimatised at home base. Set it to the day &amp; time this trip started so the elapsed time counts toward Table&nbsp;1.</p>
+          <div id="route-summary"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Maximum FDP</h2>
+
+        <label>Report <span class="hint" id="report-sub">— local time at your acclimatised reference point</span></label>
+        <div class="segmented hidden" id="report-mode" role="group" style="margin-bottom:8px;">
+          <button type="button" data-v="LT" class="on">LT (departure)</button>
+          <button type="button" data-v="UTC">UTC (Z)</button>
+        </div>
+        <div class="row">
+          <div class="hidden" id="report-date-wrap"><input type="date" id="report-date" /></div>
+          <div><input type="time" id="report" value="06:00" /></div>
+        </div>
+
+        <label>Acclimatisation state <span class="badge hidden" id="accl-auto">auto</span></label>
+        <div class="segmented" id="accl" role="group">
+          <button type="button" data-v="1" class="on">Acclimatised</button>
+          <button type="button" data-v="0">Unknown</button>
+        </div>
+        <p class="hint" id="accl-hint">"Unknown" applies the reduced Table 3 after crossing several time zones.</p>
+
+        <label for="sectors">Sectors <span class="hint">— number of flight legs in this duty</span></label>
+        <div class="stepper">
+          <button type="button" class="step" data-step="-1" aria-label="fewer sectors">−</button>
+          <input type="number" id="sectors" min="1" max="12" value="1" inputmode="numeric" />
+          <button type="button" class="step" data-step="1" aria-label="more sectors">+</button>
+        </div>
+
+        <label>FDP type</label>
+        <div class="segmented wrap" id="extension" role="group">
+          <button type="button" data-v="none" class="on">Standard</button>
+          <button type="button" data-v="extended">+1h extension</button>
+          <button type="button" data-v="inflightRest">In-flight rest</button>
+          <button type="button" data-v="split">Split duty</button>
+        </div>
+
+        <!-- In-flight rest options -->
+        <div id="opt-inflight" class="opt hidden">
+          <div class="row">
+            <div>
+              <label for="restClass">Rest facility class</label>
+              <select id="restClass">
+                <option value="1">Class 1 (bunk)</option>
+                <option value="2">Class 2 (lie-flat/recliner)</option>
+                <option value="3">Class 3 (seat)</option>
+              </select>
+            </div>
+            <div>
+              <label for="addCrew">Additional crew</label>
+              <select id="addCrew">
+                <option value="1">1 extra (3 pilots)</option>
+                <option value="2">2 extra (4 pilots)</option>
+              </select>
+            </div>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="long9h" />
+            <span>Long-haul augmentation (+1h)</span>
+          </label>
+          <p class="hint">Tick only when the duty has <strong>at most 2 sectors</strong> and <strong>one</strong> of them is a single flight of <strong>more than 9 hours</strong> continuous flight time. The in-flight-rest table value is then raised by 1 hour (e.g. Class&nbsp;1 + 2&nbsp;extra: 17:00&nbsp;→&nbsp;18:00). CS&nbsp;FTL.1.205(c).</p>
+        </div>
+
+        <!-- Split duty options -->
+        <div id="opt-split" class="opt hidden">
+          <label for="breakMin">Ground break <span class="hint">— minutes, min. 180</span></label>
+          <input type="number" id="breakMin" min="0" step="15" value="180" inputmode="numeric" />
+          <label for="splitPpf">Post/pre-flight + travel <span class="hint">— min. 30, excluded from the break</span></label>
+          <input type="number" id="splitPpf" min="30" step="5" value="30" inputmode="numeric" />
+          <label class="check">
+            <input type="checkbox" id="suitableAcc" checked />
+            <span>Suitable accommodation provided</span>
+          </label>
+          <label for="breakStart">Break start time <span class="hint">— optional; to deduct WOCL time without suitable accommodation</span></label>
+          <input type="time" id="breakStart" value="" />
+        </div>
+
+        <label>Preceding standby</label>
+        <div class="segmented" id="standby" role="group">
+          <button type="button" data-v="none" class="on">None</button>
+          <button type="button" data-v="airport">Airport</button>
+          <button type="button" data-v="home">Home</button>
+        </div>
+        <div id="opt-standby" class="opt hidden">
+          <label for="standbyDur">Home standby until called out <span class="hint">— minutes</span></label>
+          <input type="number" id="standbyDur" min="0" step="15" value="0" inputmode="numeric" />
+        </div>
+
+        <label>Commander's discretion (CD)</label>
+        <label class="check">
+          <input type="checkbox" id="cd" />
+          <span>Show discretionary maximum</span>
+        </label>
+        <p class="hint">Extends the limit by up to 2h (3h for augmented crew). A planned +1h extension leaves only 1h of CD. Not a planning tool — a commander's decision for unforeseen circumstances that begin at/after reporting; a report to the operator is required. ORO.FTL.205(f) / CS&nbsp;FTL.1.230.</p>
+
+        <label for="planned">Your planned/actual FDP <span class="hint">— optional, for a within-limits check</span></label>
+        <input type="time" id="planned" value="" />
+      </div>
+
+      <div class="card result-card">
+        <div class="result">
+          <div class="cap">Maximum FDP</div>
+          <div class="big" id="r-max">--:--</div>
+          <div class="off">Latest on-blocks if reporting now: <strong id="r-off">--:--</strong></div>
+          <div class="cd-line hidden" id="r-cd"></div>
+        </div>
+        <div id="r-verdict" class="verdict hidden"></div>
+        <ul class="breakdown" id="r-breakdown"></ul>
+        <div class="alerts" id="r-alerts"></div>
+        <p class="live-note">Results update live as you change inputs.</p>
+      </div>
+    </section>
+
+    <!-- ================= TRIP ================= -->
+    <section class="view" id="view-trip">
+      <div class="card">
+        <h2>Trip — home base &amp; time mode</h2>
+        <label for="t-home">Home base (IATA)</label>
+        <input type="text" id="t-home" class="iata" maxlength="3" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" placeholder="e.g. AMS" />
+        <p class="hint ap-info" id="t-home-info"></p>
+        <label>Report times entered as</label>
+        <div class="segmented" id="t-mode" role="group">
+          <button type="button" data-v="LT" class="on">LT (departure)</button>
+          <button type="button" data-v="UTC">UTC (Z)</button>
+        </div>
+        <label>Pre-flight / sign-on <span class="hint">— default only, to pre-fill a duty's Report; the actual sign-on is the Report time per duty</span></label>
+        <div class="row">
+          <div>
+            <label for="t-preflight-home" class="sublabel">Home base</label>
+            <input type="number" id="t-preflight-home" min="0" step="5" value="75" inputmode="numeric" />
+          </div>
+          <div>
+            <label for="t-preflight-out" class="sublabel">Outstation</label>
+            <input type="number" id="t-preflight-out" min="0" step="5" value="60" inputmode="numeric" />
+          </div>
+        </div>
+        <label for="t-postflight">Post-flight / sign-off <span class="hint">— minutes after on-blocks; applies to every duty</span></label>
+        <input type="number" id="t-postflight" min="0" step="5" value="30" inputmode="numeric" />
+        <p class="hint">When you enter a first-sector off-block, the Report is pre-filled to the default pre-flight before it (home-base or outstation). Edit the Report directly for the real sign-on — the pre-flight then shows as the gap Report → off-blocks. The duty period runs sign-on → last on-blocks + post, so the planned rest uses your real block schedule. Acclimatisation is measured from the first duty's report (assumed at home base), then evolves per duty via EASA Table&nbsp;1.</p>
+      </div>
+
+      <div id="trip-before"></div>
+
+      <div class="card duty-form" id="t-form-card">
+        <h2 id="t-form-title">Duty 1</h2>
+        <div class="row">
+          <div><label for="t-date">Date</label><input type="date" id="t-date" /></div>
+          <div><label for="t-time">Report <span class="hint">— sign-on</span></label><input type="time" id="t-time" value="06:00" /></div>
+        </div>
+        <p class="hint" id="t-pre-info"></p>
+        <div class="row">
+          <div>
+            <label for="t-dep">From (IATA)</label>
+            <input type="text" id="t-dep" class="iata" maxlength="3" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" placeholder="AMS" />
+            <p class="hint ap-info" id="t-dep-info"></p>
+          </div>
+          <div>
+            <label for="t-arr">To (IATA)</label>
+            <input type="text" id="t-arr" class="iata" maxlength="3" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" placeholder="JFK" />
+            <p class="hint ap-info" id="t-arr-info"></p>
+          </div>
+        </div>
+        <label for="t-sectors">Sectors</label>
+        <div class="stepper">
+          <button type="button" class="step" data-tstep="-1" aria-label="fewer sectors">−</button>
+          <input type="number" id="t-sectors" min="1" max="12" value="1" inputmode="numeric" />
+          <button type="button" class="step" data-tstep="1" aria-label="more sectors">+</button>
+        </div>
+        <label for="t-ext">FDP type</label>
+        <select id="t-ext">
+          <option value="none">Standard</option>
+          <option value="extended">+1h extension</option>
+          <option value="inflightRest">In-flight rest (augmented)</option>
+          <option value="split">Split duty</option>
+        </select>
+        <div id="t-opt-inflight" class="opt hidden">
+          <div class="row">
+            <div>
+              <label for="t-restClass">Rest class</label>
+              <select id="t-restClass">
+                <option value="1">Class 1 (bunk)</option>
+                <option value="2">Class 2</option>
+                <option value="3">Class 3</option>
+              </select>
+            </div>
+            <div>
+              <label for="t-addCrew">Additional crew</label>
+              <select id="t-addCrew">
+                <option value="1">1 extra</option>
+                <option value="2">2 extra</option>
+              </select>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="t-long9h" /><span>Long-haul augmentation (+1h)</span></label>
+        </div>
+        <div id="t-opt-split" class="opt hidden">
+          <div class="row">
+            <div><label for="t-breakMin">Ground break (min)</label><input type="number" id="t-breakMin" min="0" step="15" value="180" inputmode="numeric" /></div>
+            <div><label for="t-splitPpf">Pre/post (min)</label><input type="number" id="t-splitPpf" min="30" step="5" value="30" inputmode="numeric" /></div>
+          </div>
+          <label class="check"><input type="checkbox" id="t-suitableAcc" checked /><span>Suitable accommodation</span></label>
+          <label for="t-breakStart">Break start <span class="hint">— optional, for WOCL deduction</span></label>
+          <input type="time" id="t-breakStart" value="" />
+        </div>
+        <label class="check"><input type="checkbox" id="t-cd" /><span>Commander's discretion (CD) <span class="hint">— ORO.FTL.205(f)</span></span></label>
+        <div id="t-opt-cd" class="opt hidden">
+          <label for="t-cdCap">CD margin <span class="hint">— max extension; default 2:00, 3:00 augmented (in-flight rest), 1:00 with +1h extension</span></label>
+          <input type="time" id="t-cdCap" value="" />
+        </div>
+        <label for="t-planned">Planned/actual FDP <span class="hint">— optional; also used for the rest &amp; within-limits check</span></label>
+        <input type="time" id="t-planned" value="" />
+        <label>Block times <span class="hint">— optional; latest off-blocks for the max FDP, per sector</span></label>
+        <div id="t-legs"></div>
+        <label class="check"><input type="checkbox" id="t-restHome" /><span>Rest at home base after this duty <span class="hint">— auto: checked when To (last sector) equals home base</span></span></label>
+        <div class="live-preview" id="t-preview"></div>
+        <button class="primary" id="t-add">Save duty</button>
+        <button class="ghost hidden" id="t-cancel" style="width:100%;margin-top:8px;">Cancel edit</button>
+      </div>
+
+      <div id="trip-after"></div>
+
+      <div id="trip-foot">
+        <button class="ghost" id="t-new">+ Add new duty to trip</button>
+        <button class="ghost" id="t-clear">Clear trip</button>
+      </div>
+    </section>
+
+    <!-- ================= CUMULATIVE ================= -->
+    <section class="view" id="view-cum">
+      <div class="card">
+        <h2>Cumulative limits (ORO.FTL.210)</h2>
+        <label for="cum-ref">Reference date <span class="hint">— end of each rolling window</span></label>
+        <input type="date" id="cum-ref" />
+        <div id="cum-limits" style="margin-top:16px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Add duty</h2>
+        <div class="row">
+          <div><label for="log-date">Date</label><input type="date" id="log-date" /></div>
+          <div><label for="log-duty">Duty (h:mm)</label><input type="time" id="log-duty" value="00:00" /></div>
+          <div><label for="log-flight">Block (h:mm)</label><input type="time" id="log-flight" value="00:00" /></div>
+        </div>
+        <button class="primary" id="log-add">Add to log</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Log</h2>
+          <button class="ghost" id="log-clear">Clear all</button>
+        </div>
+        <div id="log-list"></div>
+      </div>
+    </section>
+
+    <!-- ================= REST ================= -->
+    <section class="view" id="view-rest">
+      <div class="card">
+        <h2>Minimum rest (ORO.FTL.235)</h2>
+        <label for="rest-duty">Preceding duty period (h:mm)</label>
+        <input type="time" id="rest-duty" value="10:00" />
+        <label>Location</label>
+        <div class="segmented" id="rest-loc" role="group">
+          <button type="button" data-v="1" class="on">Home base</button>
+          <button type="button" data-v="0">Away from base</button>
+        </div>
+        <label class="check" style="margin-top:14px;">
+          <input type="checkbox" id="rest-cd" />
+          <span>Reduced by commander's discretion</span>
+        </label>
+        <p class="hint">CD may reduce the minimum rest to no less than 10h; the following rest period must be extended accordingly. ORO.FTL.205(f).</p>
+        <div class="result" style="margin-top:18px;">
+          <div class="cap">Minimum rest</div>
+          <div class="big" id="rest-r">--:--</div>
+          <div class="cd-line hidden" id="rest-cd-line"></div>
+        </div>
+        <div class="alerts"><div class="alert info" id="rest-note"></div></div>
+      </div>
+    </section>
+
+    <!-- ================= REFERENCE ================= -->
+    <section class="view" id="view-ref">
+      <div class="card">
+        <h2>Table 1 — state of acclimatisation (ORO.FTL.105)</h2>
+        <p class="hint" id="ref-context-t1"></p>
+        <div class="scroll-x"><table class="ref" id="tbl1"></table></div>
+        <p class="hint" style="margin-top:8px;">
+          <strong>B</strong> = acclimatised to the home/departure zone · <strong>D</strong> = acclimatised to the local zone where the next duty starts · <strong>X</strong> = unknown state (Table&nbsp;3).
+          Rows: time-zone difference from the reference (home) time. Columns: hours elapsed since reporting at home base.
+        </p>
+      </div>
+      <div class="card">
+        <h2>Table 2 — acclimatised (max FDP)</h2>
+        <p class="hint" id="ref-context"></p>
+        <div class="scroll-x"><table class="ref" id="tbl2"></table></div>
+      </div>
+      <div class="card">
+        <h2>Table 3 — unknown state</h2>
+        <div class="scroll-x"><table class="ref" id="tbl3"></table></div>
+      </div>
+      <div class="card">
+        <h2>In-flight rest — max FDP (CS FTL.1.205)</h2>
+        <p class="hint" id="ref-context-ifr"></p>
+        <div class="scroll-x"><table class="ref" id="tblIfr"></table></div>
+        <p class="hint" style="margin-top:8px;">Max 3 sectors. +1h if 1 sector &gt; 9h continuous flight and max 2 sectors.</p>
+      </div>
+      <div class="card">
+        <h2>Key rules</h2>
+        <ul class="rules">
+          <li>WOCL = 02:00–05:59.</li>
+          <li>+1h extension: max 2× per 7 days; sector limit 5 (no WOCL), 4 (≤2h WOCL), 2 (&gt;2h WOCL).</li>
+          <li>Split duty (CS FTL.1.220): break ≥ 3h; FDP + up to 50% of the break (minus post/pre-flight + travel, min 30 min); without suitable accommodation, time over 6h and WOCL time don't count; not combined with in-flight rest.</li>
+          <li>Home standby: max 16h; FDP reduced above 6h (8h with in-flight rest/split); 25% counts as duty.</li>
+          <li>Rest: home ≥ max(preceding duty, 12h); away ≥ max(preceding duty, 10h) + 8h sleep.</li>
+          <li>Cumulative: duty 60/110/190h (7/14/28d); block 100h/28d, 900h/year, 1000h/12 months.</li>
+          <li>Commander's discretion: FDP +2h (+3h augmented); a planned +1h extension leaves 1h. Unforeseen circumstances at/after reporting only; rest may be reduced to min. 10h; report required.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="disclaimer">
+          <strong>Disclaimer.</strong> This is a decision-support aid, not an official source and not an operational
+          approval. Calculations follow Regulation (EU) 965/2012 (ORO.FTL / CS-FTL.1) but contain simplifications.
+          Always verify against your operator's approved FTL scheme and OM-A. Use at your own risk.
+        </div>
+        <p class="install-tip" id="install-tip"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-view="fdp" class="active"><span class="ico">⏱️</span>FDP</button>
+    <button data-view="trip"><span class="ico">🧭</span>Trip</button>
+    <button data-view="cum"><span class="ico">📊</span>Cumulative</button>
+    <button data-view="rest"><span class="ico">🛌</span>Rest</button>
+    <button data-view="ref"><span class="ico">📖</span>Reference</button>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
