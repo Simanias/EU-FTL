@@ -806,11 +806,39 @@ function exitEditMode() {
   renderTrip(); // hides the form, shows the "+ Add new duty" button
 }
 
+// Earliest legal reporting for the next duty = the previous duty's sign-off
+// (endInstant) + its required minimum rest (ORO.FTL.235). Returns the report time
+// as minutes-past-midnight plus the date it falls on, in the next duty's report
+// clock: UTC when the trip is in UTC mode (or the new From is unknown), otherwise
+// local time at the new From (= the previous duty's arrival). null for the first duty.
+function earliestNextReport(trip, last) {
+  if (!last || !trip.duties.length) return null;
+  const homeAp = resolveAirport(trip.home);
+  const refInstant = computeDuty(homeAp, trip.mode, trip.duties[0], null, trip.postMin, trip.preHomeMin, trip.preOutMin)
+    .reportInstant;
+  const c = computeDuty(homeAp, trip.mode, last, refInstant, trip.postMin, trip.preHomeMin, trip.preOutMin);
+  if (!c || !c.endInstant) return null;
+  const req = minRest({ prevDutyMin: c.dutyPeriodMin, homeBase: last.restHome }).minutes;
+  const inst = new Date(c.endInstant.getTime() + req * 60000);
+  const newDep = resolveAirport(last.arr);
+  const useUTC = trip.mode === "UTC" || !newDep || newDep.missing;
+  const off = useUTC ? 0 : tzOffsetMinutes(newDep.z, inst) || 0;
+  const ld = new Date(inst.getTime() + off * 60000); // wall-clock as a shifted UTC date
+  const p2 = (n) => String(n).padStart(2, "0");
+  return {
+    reportMin: ld.getUTCHours() * 60 + ld.getUTCMinutes(),
+    dateISO: `${ld.getUTCFullYear()}-${p2(ld.getUTCMonth() + 1)}-${p2(ld.getUTCDate())}`,
+  };
+}
+
 // Clear the form to defaults for the next duty: carry the previous arrival
 // forward as the next departure and advance the date by one day.
 function startNextDutyForm() {
   const trip = loadTrip();
   const last = trip.duties[trip.duties.length - 1];
+  // Earliest legal next reporting = previous sign-off + required minimum rest.
+  // Expressed in the new duty's report clock (UTC, or local at the new From).
+  const nextStart = earliestNextReport(trip, last);
   $("#t-dep").value = last && last.arr ? last.arr : "";
   $("#t-arr").value = "";
   $("#t-sectors").value = 1;
@@ -825,13 +853,16 @@ function startNextDutyForm() {
   $("#t-planned").value = "";
   $("#t-cd").checked = false;
   $("#t-cdCap").value = "";
-  $("#t-time").value = "06:00";
+  $("#t-time").value = nextStart ? fmt(nextStart.reportMin) : "06:00";
   reportTouched = false; // fresh duty: allow the off-block to pre-fill the Report
   long9hOverrideOff = false; // allow the +1h to auto-select for this duty
   offBlockTouched = false; // fresh duty: allow Report → off-block auto-fill
   plannedTouched = false; // fresh duty: allow on-blocks → Planned FDP auto-fill
-  // The first duty defaults to today; each next duty to the day after the last.
-  if (last && last.date) {
+  // Date: the day the earliest next reporting falls on; else the day after the
+  // last duty; else today for the very first duty.
+  if (nextStart) {
+    $("#t-date").value = nextStart.dateISO;
+  } else if (last && last.date) {
     const dnext = new Date(last.date + "T00:00:00");
     dnext.setDate(dnext.getDate() + 1);
     $("#t-date").value = isoLocal(dnext);
