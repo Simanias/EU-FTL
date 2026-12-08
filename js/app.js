@@ -648,12 +648,33 @@ function syncOffBlock() {
   const report = parseHHMM($("#t-time").value);
   if (report == null) return;
   el.value = fmt((((report + currentPreMin()) % 1440) + 1440) % 1440);
+  setAutoFilled(el, true);
 }
 // Off/on-blocks → Planned FDP (= sign-on → last on-blocks), unless hand-set.
 function syncPlannedFromBlocks() {
   if (plannedTouched) return;
   const fdp = scheduleFdpFromLegs(parseHHMM($("#t-time").value), readLegs());
   $("#t-planned").value = fdp != null ? fmt(fdp) : "00:00";
+  setAutoFilled($("#t-planned"), fdp != null);
+}
+
+// Mark a field the app filled in itself: red value + a small "auto" tag in its
+// label. Cleared when the user types in the field.
+function setAutoFilled(el, on) {
+  if (!el) return;
+  el.classList.toggle("auto-filled", on);
+  const label =
+    el.previousElementSibling && el.previousElementSibling.tagName === "LABEL" ? el.previousElementSibling : null;
+  if (!label) return;
+  let tag = label.querySelector(".auto-tag");
+  if (on && !tag) {
+    tag = document.createElement("sup");
+    tag.className = "auto-tag";
+    tag.textContent = "auto";
+    label.appendChild(tag);
+  } else if (!on && tag) {
+    tag.remove();
+  }
 }
 
 // Is the +1h long-haul augmentation (CS FTL.1.205(c)(4)) applicable, from the
@@ -701,6 +722,8 @@ function fillDutyForm(duty) {
   $("#t-planned").value = duty.planned != null ? fmt(duty.planned) : "00:00";
   $("#t-cd").checked = !!duty.cd;
   $("#t-cdCap").value = duty.cdCap != null ? fmt(duty.cdCap) : "00:00";
+  setAutoFilled($("#t-time"), false); // clear any stale auto markers before re-sync
+  setAutoFilled($("#t-planned"), false);
   renderLegsForm(duty.sectors || 1, dutyLegs(duty));
   toggleTripOptions();
   syncRestHome();
@@ -790,6 +813,8 @@ function startNextDutyForm() {
     $("#t-date").value = todayISO();
   }
   renderLegsForm(1, []);
+  setAutoFilled($("#t-time"), false); // clear any stale auto markers
+  setAutoFilled($("#t-planned"), false);
   toggleTripOptions();
   syncRestHome();
   setFormTitle();
@@ -900,6 +925,7 @@ function renderLegsForm(sectors, legs) {
     el.addEventListener("input", () => {
       if (el.dataset.i === "0" && el.dataset.f === "dep") {
         offBlockTouched = true; // the user set the off-block by hand
+        setAutoFilled(el, false); // typed by the user — no longer auto
         syncSignOn();
       }
       syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
@@ -1495,6 +1521,7 @@ function syncSignOn() {
   const preOut = Math.max(0, parseInt($("#t-preflight-out").value, 10) || 0);
   const pre = dep && home && dep === home ? preHome : preOut;
   $("#t-time").value = fmt((((firstDep - pre) % 1440) + 1440) % 1440);
+  setAutoFilled($("#t-time"), true);
 }
 
 // Live preview of the duty being built (before adding it).
@@ -1621,12 +1648,14 @@ function wireTrip() {
   $("#t-dep").addEventListener("input", syncSignOn); // From decides home/outstation pre-flight
   $("#t-time").addEventListener("input", () => {
     reportTouched = true; // hand-set Report wins over auto-fill
+    setAutoFilled($("#t-time"), false); // the user typed it — no longer auto
     syncOffBlock(); // Report/sign-on → first off-block
     syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
     renderTripPreview();
   });
   $("#t-planned").addEventListener("input", () => {
     plannedTouched = true; // hand-set Planned FDP wins over auto-fill
+    setAutoFilled($("#t-planned"), false);
   });
   $("#t-arr").addEventListener("input", syncRestHome);
 
