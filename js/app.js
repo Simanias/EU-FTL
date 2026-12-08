@@ -122,7 +122,7 @@ function readFdpInputs() {
     longSector9h: $("#long9h").checked,
     breakMin: parseInt($("#breakMin").value, 10) || 0,
     splitPrePostMin: parseInt($("#splitPpf").value, 10) || 30,
-    breakStartMin: parseHHMM($("#breakStart").value) || null,
+    breakStartMin: parseHHMM($("#breakStart").value), // leeg = null; echte 00:00 = 0
     suitableAccommodation: $("#suitableAcc").checked,
     standby: segValue("standby"),
     standbyDurMin: parseInt($("#standbyDur").value, 10) || 0,
@@ -654,7 +654,7 @@ function syncOffBlock() {
 function syncPlannedFromBlocks() {
   if (plannedTouched) return;
   const fdp = scheduleFdpFromLegs(parseHHMM($("#t-time").value), readLegs());
-  $("#t-planned").value = fdp != null ? fmt(fdp) : "00:00";
+  $("#t-planned").value = fdp != null ? fmt(fdp) : "";
   setAutoFilled($("#t-planned"), fdp != null);
 }
 
@@ -739,11 +739,11 @@ function fillDutyForm(duty) {
   $("#t-long9h").checked = !!duty.long9h;
   $("#t-breakMin").value = duty.breakMin || 180;
   $("#t-splitPpf").value = duty.splitPpf || 30;
-  $("#t-breakStart").value = duty.breakStart != null ? fmt(duty.breakStart) : "00:00";
+  $("#t-breakStart").value = duty.breakStart != null ? fmt(duty.breakStart) : "";
   $("#t-suitableAcc").checked = duty.suitableAcc !== false;
-  $("#t-planned").value = duty.planned != null ? fmt(duty.planned) : "00:00";
+  $("#t-planned").value = duty.planned != null ? fmt(duty.planned) : "";
   $("#t-cd").checked = !!duty.cd;
-  $("#t-cdCap").value = duty.cdCap != null ? fmt(duty.cdCap) : "00:00";
+  $("#t-cdCap").value = duty.cdCap != null ? fmt(duty.cdCap) : "";
   setAutoFilled($("#t-time"), false); // clear any stale auto markers before re-sync
   setAutoFilled($("#t-planned"), false);
   renderLegsForm(duty.sectors || 1, dutyLegs(duty));
@@ -820,11 +820,11 @@ function startNextDutyForm() {
   $("#t-long9h").checked = false;
   $("#t-breakMin").value = 180;
   $("#t-splitPpf").value = 30;
-  $("#t-breakStart").value = "00:00";
+  $("#t-breakStart").value = "";
   $("#t-suitableAcc").checked = true;
-  $("#t-planned").value = "00:00";
+  $("#t-planned").value = "";
   $("#t-cd").checked = false;
-  $("#t-cdCap").value = "00:00";
+  $("#t-cdCap").value = "";
   $("#t-time").value = "06:00";
   reportTouched = false; // fresh duty: allow the off-block to pre-fill the Report
   long9hOverrideOff = false; // allow the +1h to auto-select for this duty
@@ -920,9 +920,8 @@ function readSectorsTrip() {
   return Math.max(1, Math.min(12, parseInt($("#t-sectors").value, 10) || 1));
 }
 function legInputRow(i, leg) {
-  // Lege (niet-ingevulde) velden tonen 00:00, zodat de iOS-tijdkiezer bij 00:00
-  // begint i.p.v. naar de huidige tijd te springen. 00:00 telt bij het uitlezen
-  // als "niet ingevuld" (zie readLegs).
+  // Niet-ingevulde velden blijven leeg en tonen --:--, zodat een echte off-/on-block
+  // om 00:00 niet verward wordt met "niet ingevuld" (zie readLegs).
   // Back-compat: an old saved leg has taxi-out/trip/taxi-in but no on-block.
   // Show the computed on-block so re-saving keeps the block time intact.
   const onDisplay =
@@ -931,14 +930,14 @@ function legInputRow(i, leg) {
       : leg.dep != null && (leg.taxiOut || leg.trip || leg.taxiIn)
         ? (leg.dep + (leg.taxiOut || 0) + (leg.trip || 0) + (leg.taxiIn || 0)) % 1440
         : null;
-  const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : "00:00"}"`;
+  const t = (name) => `value="${leg[name] != null ? fmt(leg[name]) : ""}"`;
   return `<div class="leg">
     <div class="leg-h">Sector ${i + 1}</div>
     <div class="row">
       <div><label class="sublabel">Off-block (departure) <span class="hint">— optional</span></label>
         <input type="time" class="leg-f hhmm" data-i="${i}" data-f="dep" ${t("dep")}></div>
       <div><label class="sublabel">On-block (arrival) <span class="hint">— optional</span></label>
-        <input type="time" class="leg-f hhmm" data-i="${i}" data-f="on" value="${onDisplay != null ? fmt(onDisplay) : "00:00"}"></div>
+        <input type="time" class="leg-f hhmm" data-i="${i}" data-f="on" value="${onDisplay != null ? fmt(onDisplay) : ""}"></div>
     </div>
   </div>`;
 }
@@ -968,8 +967,8 @@ function readLegs() {
   $$("#t-legs .leg-f").forEach((el) => {
     const i = +el.dataset.i;
     legs[i] = legs[i] || {};
-    // 00:00 geldt als "niet ingevuld" (de tijdkiezer start op 00:00).
-    legs[i][el.dataset.f] = parseHHMM(el.value) || null;
+    // Leeg veld = niet ingevuld (null); een echte 00:00 blijft 0 (geldige tijd).
+    legs[i][el.dataset.f] = parseHHMM(el.value);
   });
   return legs;
 }
@@ -1494,7 +1493,7 @@ function readDutyForm() {
     long9h: $("#t-long9h").checked,
     breakMin: parseInt($("#t-breakMin").value, 10) || 0,
     splitPpf: parseInt($("#t-splitPpf").value, 10) || 30,
-    breakStart: parseHHMM($("#t-breakStart").value) || null,
+    breakStart: parseHHMM($("#t-breakStart").value), // leeg = null; echte 00:00 = 0
     suitableAcc: $("#t-suitableAcc").checked,
     planned: parseHHMM($("#t-planned").value) || null,
     cd: $("#t-cd").checked,
@@ -1548,7 +1547,7 @@ function syncSignOn() {
   if (reportTouched) return; // the user set the Report by hand — leave it; pre-flight is derived
   const el = document.querySelector('#t-legs .leg-f[data-i="0"][data-f="dep"]');
   if (!el) return;
-  const firstDep = parseHHMM(el.value) || null; // 00:00 telt als "niet ingevuld"
+  const firstDep = parseHHMM(el.value); // leeg = null; een echte 00:00 blijft 0
   if (firstDep == null) return;
   const dep = $("#t-dep").value.trim().toUpperCase();
   const home = $("#t-home").value.trim().toUpperCase();
