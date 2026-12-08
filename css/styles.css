@@ -106,6 +106,10 @@ input[type="time"], input[type="number"], input[type="date"], select, input[type
   -webkit-appearance: none; appearance: none;
 }
 select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%237a8695' d='M1 1l5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
+/* iOS/iPadOS renders an EMPTY time field narrower and shorter than a filled one.
+   Force a consistent box so --:-- fields match the rest. */
+input[type="time"] { min-width: 100%; min-height: 44px; }
+input[type="time"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Value the app filled in itself (not typed by the user) — shown in red with an "auto" tag. */
 input.auto-filled { color: var(--danger); border-color: var(--danger); font-weight: 600; }

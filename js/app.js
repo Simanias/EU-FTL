@@ -1891,6 +1891,38 @@ document.addEventListener("change", (e) => {
   }
 });
 
+// iPad: an empty time field opens its wheel at the CURRENT time and renders a bit
+// narrow. On focus, pre-fill "00:00" so the wheel starts at midnight and the box
+// keeps its full size; on blur, revert to empty (--:--) when the user didn't pick
+// anything, so a truly empty field stays distinguishable from a real 00:00.
+function isTimeHhmm(el) {
+  return el && el.classList && el.classList.contains("hhmm") && el.type === "time";
+}
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!isTimeHhmm(el)) return;
+  if (el.value === "") {
+    el.dataset.pending00 = "1"; // injected only to position the wheel
+    el.value = "00:00";
+  }
+});
+document.addEventListener(
+  "input",
+  (e) => {
+    const el = e.target;
+    if (el && el.dataset && el.dataset.pending00) delete el.dataset.pending00; // the user picked a time
+  },
+  true
+);
+document.addEventListener("focusout", (e) => {
+  const el = e.target;
+  if (!isTimeHhmm(el)) return;
+  if (el.dataset.pending00) {
+    delete el.dataset.pending00;
+    el.value = ""; // untouched → keep it empty
+  }
+});
+
 recalc();
 calcRest();
 wireTrip();
