@@ -658,20 +658,25 @@ function syncPlannedFromBlocks() {
   setAutoFilled($("#t-planned"), fdp != null);
 }
 
-// Mark a field the app filled in itself: red value + a small "auto" tag in its
-// label. Cleared when the user types in the field.
+// Mark a field the app filled in itself: red value + a small "auto" tag right
+// after the time. Cleared when the user types in the field.
 function setAutoFilled(el, on) {
   if (!el) return;
   el.classList.toggle("auto-filled", on);
-  const label =
-    el.previousElementSibling && el.previousElementSibling.tagName === "LABEL" ? el.previousElementSibling : null;
-  if (!label) return;
-  let tag = label.querySelector(".auto-tag");
+  // Wrap the input once in a positioned span so the tag can sit beside the time.
+  let wrap = el.parentElement;
+  if (!wrap || !wrap.classList.contains("auto-wrap")) {
+    wrap = document.createElement("span");
+    wrap.className = "auto-wrap";
+    el.parentNode.insertBefore(wrap, el);
+    wrap.appendChild(el);
+  }
+  let tag = wrap.querySelector(".auto-tag");
   if (on && !tag) {
     tag = document.createElement("sup");
     tag.className = "auto-tag";
     tag.textContent = "auto";
-    label.appendChild(tag);
+    wrap.appendChild(tag);
   } else if (!on && tag) {
     tag.remove();
   }
@@ -705,11 +710,28 @@ function fillDutyForm(duty) {
   $("#t-time").value = fmt(duty.time);
   reportTouched = true; // editing an existing duty: its Report is meaningful, don't auto-overwrite
   long9hOverrideOff = false; // allow the +1h to auto-select for this duty
-  // Keep hand-entered values of the duty being edited; only auto-fill what's blank.
-  offBlockTouched = dutyLegs(duty)[0] != null && dutyLegs(duty)[0].dep != null;
-  plannedTouched = duty.planned != null;
   $("#t-dep").value = duty.dep || "";
   $("#t-arr").value = duty.arr || "";
+  // Auto vs hand-set: an off-block / Planned FDP that still equals what the app
+  // would derive counts as auto, so later edits to Report or on-blocks keep
+  // updating it live; a value that differs is treated as hand-set and left alone.
+  const legs0 = dutyLegs(duty);
+  const savedDep = legs0[0] && legs0[0].dep != null ? legs0[0].dep : null;
+  // Prefer the stored auto flags; fall back to equality for duties saved before
+  // those flags existed (an off-block / FDP still equal to the derived value
+  // counts as auto, so later edits keep updating it live).
+  if (duty.offAuto !== undefined) {
+    offBlockTouched = savedDep != null && !duty.offAuto;
+  } else {
+    const expectOff = duty.time != null ? (((duty.time + currentPreMin()) % 1440) + 1440) % 1440 : null;
+    offBlockTouched = savedDep != null && savedDep !== expectOff;
+  }
+  if (duty.plannedAuto !== undefined) {
+    plannedTouched = duty.planned != null && !duty.plannedAuto;
+  } else {
+    const expectPlanned = scheduleFdpFromLegs(duty.time, legs0);
+    plannedTouched = duty.planned != null && duty.planned !== expectPlanned;
+  }
   $("#t-sectors").value = duty.sectors || 1;
   $("#t-ext").value = duty.ext || "none";
   $("#t-restClass").value = duty.restClass || 1;
@@ -728,6 +750,10 @@ function fillDutyForm(duty) {
   toggleTripOptions();
   syncRestHome();
   syncSignOn();
+  // An auto off-block: show it red again, keeping its stored value — only a later
+  // Report edit re-derives it, so re-opening never silently shifts the time.
+  const off0 = document.querySelector('#t-legs .leg-f[data-i="0"][data-f="dep"]');
+  if (off0 && !offBlockTouched && savedDep != null) setAutoFilled(off0, true);
   syncPlannedFromBlocks(); // show the derived FDP in the field for an on-block duty
 }
 
@@ -921,8 +947,8 @@ function renderLegsForm(sectors, legs) {
   let html = "";
   for (let i = 0; i < sectors; i++) html += legInputRow(i, legs[i] || {});
   $("#t-legs").innerHTML = html;
-  $$("#t-legs .leg-f").forEach((el) =>
-    el.addEventListener("input", () => {
+  $$("#t-legs .leg-f").forEach((el) => {
+    const onLegEdit = () => {
       if (el.dataset.i === "0" && el.dataset.f === "dep") {
         offBlockTouched = true; // the user set the off-block by hand
         setAutoFilled(el, false); // typed by the user — no longer auto
@@ -930,8 +956,10 @@ function renderLegsForm(sectors, legs) {
       }
       syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
       renderTripPreview();
-    })
-  );
+    };
+    el.addEventListener("input", onLegEdit);
+    el.addEventListener("change", onLegEdit); // iOS time wheel fires change on commit
+  });
 }
 function readLegs() {
   const legs = [];
@@ -1473,6 +1501,13 @@ function readDutyForm() {
     cdCap: parseHHMM($("#t-cdCap").value) || null,
     legs: readLegs(),
     restHome: $("#t-restHome").checked,
+    // Remember which fields the app filled in itself, so re-opening the duty
+    // keeps them auto (red, live-updating) instead of freezing them.
+    offAuto: (() => {
+      const e = document.querySelector('#t-legs .leg-f[data-i="0"][data-f="dep"]');
+      return !!(e && e.classList.contains("auto-filled"));
+    })(),
+    plannedAuto: $("#t-planned").classList.contains("auto-filled"),
   };
 }
 
@@ -1645,18 +1680,29 @@ function wireTrip() {
     syncSignOn(); // home base vs outstation may now differ
     renderTrip();
   });
-  $("#t-dep").addEventListener("input", syncSignOn); // From decides home/outstation pre-flight
-  $("#t-time").addEventListener("input", () => {
+  // From decides home/outstation pre-flight → re-derive sign-on and off-block.
+  $("#t-dep").addEventListener("input", () => {
+    syncSignOn();
+    syncOffBlock();
+    syncPlannedFromBlocks();
+    renderTripPreview();
+  });
+  const onReportEdit = () => {
     reportTouched = true; // hand-set Report wins over auto-fill
     setAutoFilled($("#t-time"), false); // the user typed it — no longer auto
     syncOffBlock(); // Report/sign-on → first off-block
     syncPlannedFromBlocks(); // off/on-blocks → Planned FDP
     renderTripPreview();
-  });
-  $("#t-planned").addEventListener("input", () => {
+  };
+  $("#t-time").addEventListener("input", onReportEdit);
+  $("#t-time").addEventListener("change", onReportEdit);
+  const onPlannedEdit = () => {
     plannedTouched = true; // hand-set Planned FDP wins over auto-fill
     setAutoFilled($("#t-planned"), false);
-  });
+    renderTripPreview();
+  };
+  $("#t-planned").addEventListener("input", onPlannedEdit);
+  $("#t-planned").addEventListener("change", onPlannedEdit);
   $("#t-arr").addEventListener("input", syncRestHome);
 
   // Persist the trip-wide settings (home / mode / pre / post) from the form.

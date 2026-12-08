@@ -109,7 +109,19 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Value the app filled in itself (not typed by the user) — shown in red with an "auto" tag. */
 input.auto-filled { color: var(--danger); border-color: var(--danger); font-weight: 600; }
-sup.auto-tag { color: var(--danger); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-left: 5px; vertical-align: super; }
+.auto-wrap { position: relative; display: block; }
+sup.auto-tag {
+  position: absolute;
+  top: 50%;
+  right: 2.6rem;
+  transform: translateY(-50%);
+  color: var(--danger);
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
 
 .row { display: flex; gap: 10px; }
 .row > * { flex: 1; }
