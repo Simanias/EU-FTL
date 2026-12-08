@@ -25,6 +25,10 @@ import {
   removeDuty,
   updateDuty,
   clearTrip,
+  loadTrips,
+  saveNamedTrip,
+  loadNamedTrip,
+  deleteNamedTrip,
 } from "./store.js";
 import { AIRPORTS } from "./airports.js";
 
@@ -1234,6 +1238,79 @@ function renderTrip() {
       if (tripCtx[id]) showDutyReferences(tripCtx[id].duty, tripCtx[id].c, +b.dataset.i);
     })
   );
+
+  renderSavedTrips();
+}
+
+// --- Saved trips (named snapshots) -----------------------------------------
+let savedConfirmTimer = null;
+function resetSavedConfirm() {
+  clearTimeout(savedConfirmTimer);
+  document.querySelectorAll("#t-saved-list [data-label]").forEach((b) => {
+    b.dataset.confirm = "";
+    b.classList.remove("danger");
+    b.textContent = b.dataset.label;
+  });
+}
+
+function renderSavedTrips() {
+  const host = $("#t-saved-list");
+  if (!host) return;
+  const list = loadTrips();
+  if (!list.length) {
+    host.innerHTML = `<p class="hint" style="margin-top:10px;">No saved trips yet — build a trip below, then save it here.</p>`;
+    return;
+  }
+  host.innerHTML = list
+    .map((t) => {
+      const n = t.trip && t.trip.duties ? t.trip.duties.length : 0;
+      const when = new Date(t.savedAt);
+      const w = isNaN(when.getTime()) ? "" : when.toLocaleDateString();
+      return `<div class="saved-trip" data-id="${t.id}">
+        <div class="st-meta"><span class="st-name"></span><span class="hint">${n} dut${n === 1 ? "y" : "ies"}${w ? " · " + w : ""}</span></div>
+        <div class="st-actions">
+          <button class="ghost st-load" data-id="${t.id}" data-label="Load">Load</button>
+          <button class="ghost st-del" data-id="${t.id}" data-label="Delete">Delete</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+  // Names via textContent (never innerHTML) so a user-entered name can't inject markup.
+  host.querySelectorAll(".saved-trip").forEach((el) => {
+    const t = list.find((x) => x.id === el.dataset.id);
+    el.querySelector(".st-name").textContent = t ? t.name : "";
+  });
+  // Load — two-step confirm (it replaces the current working trip).
+  host.querySelectorAll(".st-load").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.dataset.confirm === "1") {
+        resetSavedConfirm();
+        loadNamedTrip(b.dataset.id);
+        exitEditMode(); // re-render from the freshly loaded trip
+        return;
+      }
+      resetSavedConfirm();
+      b.dataset.confirm = "1";
+      b.classList.add("danger");
+      b.textContent = "Load — replaces current";
+      savedConfirmTimer = setTimeout(resetSavedConfirm, 3500);
+    })
+  );
+  // Delete — two-step confirm.
+  host.querySelectorAll(".st-del").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.dataset.confirm === "1") {
+        deleteNamedTrip(b.dataset.id);
+        renderSavedTrips();
+        return;
+      }
+      resetSavedConfirm();
+      b.dataset.confirm = "1";
+      b.classList.add("danger");
+      b.textContent = "Tap to delete";
+      savedConfirmTimer = setTimeout(resetSavedConfirm, 3500);
+    })
+  );
 }
 
 // Read the "add duty" form into a duty object.
@@ -1473,8 +1550,23 @@ function wireTrip() {
     clearTimer = setTimeout(resetClear, 3000);
   });
 
+  // Save the current trip under a name (overwrites a matching name).
+  $("#t-save").addEventListener("click", () => {
+    persistTripSettings(); // snapshot the latest home/mode/pre/post too
+    if (editingId) updateDuty(editingId, readDutyForm()); // include an in-progress edit
+    const nameEl = $("#t-save-name");
+    const name = nameEl.value.trim() || "Trip " + new Date().toLocaleString();
+    saveNamedTrip(name);
+    nameEl.value = "";
+    renderSavedTrips();
+    const b = $("#t-save");
+    b.textContent = "✓ Saved";
+    setTimeout(() => (b.textContent = "💾 Save current trip"), 1500);
+  });
+
   toggleTripOptions();
   syncRestHome();
+  renderSavedTrips();
   // Empty trip opens a fresh Duty 1 form; otherwise start collapsed.
   if (trip.duties.length) exitEditMode();
   else startComposing(false);

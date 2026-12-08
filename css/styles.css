@@ -46,7 +46,12 @@ body {
   color: var(--text);
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
-  padding-bottom: env(safe-area-inset-bottom);
+  /* Full-height flex column so the bottom nav always sits at the viewport bottom,
+     even when a view's content is shorter than the screen. */
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
 header.app-bar {
@@ -63,7 +68,7 @@ header.app-bar .logo {
 }
 header.app-bar .sub { font-size: .72rem; opacity: .85; margin-left: auto; text-align: right; }
 
-main { max-width: 720px; margin: 0 auto; padding: 16px 14px 90px; }
+main { flex: 1 0 auto; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 14px 90px; }
 
 /* Tabs */
 nav.tabs {
@@ -315,5 +320,12 @@ input.iata::placeholder { text-transform: none; letter-spacing: normal; font-wei
 #trip-foot { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 #trip-foot #t-new { width: 100%; border-style: dashed; border-color: var(--accent); color: var(--accent); font-weight: 700; }
 #trip-foot #t-clear { align-self: flex-end; }
+#t-saved-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.saved-trip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.saved-trip .st-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saved-trip .st-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-trip .st-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.saved-trip .st-actions button { padding: 6px 10px; font-size: .82rem; }
+.saved-trip .st-actions button.danger { border-color: var(--danger, #c0392b); color: var(--danger, #c0392b); }
 .duty-tables { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); display: grid; gap: 12px; }
 .duty-tables .dt-h { font-size: .72rem; margin: 0 0 5px; color: var(--muted); font-weight: 700; }

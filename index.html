@@ -172,6 +172,14 @@
 
     <!-- ================= TRIP ================= -->
     <section class="view" id="view-trip">
+      <div class="card" id="t-saved-card">
+        <h2>Saved trips</h2>
+        <label for="t-save-name">Name <span class="hint">— save the current trip to reload later</span></label>
+        <input type="text" id="t-save-name" autocomplete="off" placeholder="e.g. IRO example / Week 31" />
+        <button class="ghost" id="t-save" style="margin-top:8px;">💾 Save current trip</button>
+        <div id="t-saved-list"></div>
+      </div>
+
       <div class="card">
         <h2>Trip — home base &amp; time mode</h2>
         <label for="t-home">Home base (IATA)</label>

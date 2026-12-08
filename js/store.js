@@ -108,3 +108,50 @@ export function clearTrip() {
   const trip = loadTrip();
   saveTrip({ home: trip.home, mode: trip.mode, preHomeMin: trip.preHomeMin, preOutMin: trip.preOutMin, postMin: trip.postMin, duties: [] });
 }
+
+// Saved trips — a named library of trip snapshots, separate from the working trip.
+const TRIPS_KEY = "eu-ftl-trips-v1";
+export function loadTrips() {
+  try {
+    const a = JSON.parse(localStorage.getItem(TRIPS_KEY));
+    return Array.isArray(a) ? a : [];
+  } catch {
+    return [];
+  }
+}
+export function saveTrips(list) {
+  try {
+    localStorage.setItem(TRIPS_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+// Snapshot the current working trip under a name. A matching name is overwritten.
+export function saveNamedTrip(name) {
+  const list = loadTrips();
+  const snapshot = JSON.parse(JSON.stringify(loadTrip()));
+  const savedAt = new Date().toISOString();
+  const existing = list.find((t) => t.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    existing.trip = snapshot;
+    existing.savedAt = savedAt;
+  } else {
+    list.push({ id: crypto.randomUUID(), name, savedAt, trip: snapshot });
+  }
+  list.sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1)); // most recent first
+  saveTrips(list);
+  return list;
+}
+// Make a saved trip the working trip (deep copy so later edits don't mutate it).
+export function loadNamedTrip(id) {
+  const t = loadTrips().find((x) => x.id === id);
+  if (!t) return null;
+  const trip = JSON.parse(JSON.stringify(t.trip));
+  saveTrip(trip);
+  return trip;
+}
+export function deleteNamedTrip(id) {
+  const list = loadTrips().filter((x) => x.id !== id);
+  saveTrips(list);
+  return list;
+}

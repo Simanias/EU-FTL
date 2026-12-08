@@ -1,5 +1,5 @@
 // sw.js — service worker: cache-first voor offline gebruik.
-const CACHE = "eu-ftl-v34";
+const CACHE = "eu-ftl-v35";
 const ASSETS = [
   "./",
   "./index.html",
